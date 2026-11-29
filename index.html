@@ -2515,8 +2515,24 @@ async function billPrep(file,th){
   }finally{URL.revokeObjectURL(url)}
 }
 /* Sacombank Pay: màn “Thông báo” — 3 mẫu: tiền vào thẻ (thanh toán / hoàn tiền), giao dịch thẻ, nhắc sao kê */
-function sacomParse(raw,t){
+function sacomParse(raw,t,meta){
   const one=t.replace(/\s*\n\s*/g,' ').replace(/\s+/g,' ');
+  /* Sacombank Pay: màn “Giao dịch thành công — Thanh toán thẻ tín dụng thành công” (trả nợ thẻ). Bill không in ngày → lấy ngày trên ảnh nếu có, không thì ngày của ảnh/ngày đọc + giờ ở thanh trạng thái */
+  if(/thanh toan the tin dung thanh cong|loai the.{0,60}so tien thanh toan/i.test(one)&&/so the/i.test(one)){
+    const p2=x=>String(x).padStart(2,'0');
+    const sn=(one.match(/so the:? ?([\d*xX•. ]{6,30}?)(?= ?loai the| ?so tien|$)/i)||[])[1]||'',l4=(sn.match(/(\d{4})\s*$/)||[])[1]||'';
+    const am=one.match(/so tien thanh toan:? ?(\d{1,3}(?:[.,]\d{3})+|\d{4,})/i)||one.match(/tong tien:? ?(\d{1,3}(?:[.,]\d{3})+|\d{4,})/i);
+    const ct=(one.match(/loai the:? ?(.+?)(?= so tien| phi giao| tong tien|$)/i)||[])[1]||'';
+    const ma=(one.match(/ma giao dich:? ?(\d{6,})/i)||[])[1]||'';
+    const dm=one.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?: (\d{1,2}):(\d{2}))?/),hm=raw.slice(0,30).match(/(\d{1,2})[:.](\d{2})/);
+    let ts='',why=[];
+    if(dm)ts=`${dm[3]}-${p2(dm[2])}-${p2(dm[1])}`+(dm[4]?`T${p2(dm[4])}:${dm[5]}`:'');
+    else{const fd=meta&&+meta.fdate&&+meta.fdate<=Date.now()?new Date(+meta.fdate):new Date();ts=ymd(fd)+(hm&&+hm[1]<24?`T${p2(hm[1])}:${hm[2]}`:'')}
+    const amount=am?ntfAmt(am[1]):0;
+    if(!amount)why.push('không đọc được số tiền');if(!l4)why.push('không đọc được số thẻ');
+    return{bank:'Sacombank',kind:'payment',sign:1,amount,last4:l4,cardName:ct.trim().slice(0,60),merchant:'',content:'Thanh toán thẻ',ts,appr:ma,cur:'VND',raw:raw.slice(0,1500),
+      note:dm?'':'Bill không ghi ngày — lấy ngày '+ts.slice(0,10).split('-').reverse().join('/')+' (ngày ảnh)',sure:!why.length,why:why.join(', ')};
+  }
   if(!/sacombank|chuyen [\d.,]+ ?vn\S* v\S{1,2}o th|tong du no cuoi ky|the \S.{0,40}?\d{4} giao dich [\d.,]+ ?vnd tai/i.test(one))return null;
   const p2=x=>String(x).padStart(2,'0'),yy=y=>String(y).length===2?'20'+y:y;
   const base={bank:'Sacombank',amount:0,sign:0,last4:'',cardName:'',merchant:'',ts:'',appr:'',cur:'VND',raw:raw.slice(0,1500)};
@@ -2586,7 +2602,7 @@ function billMerge(p,q){
   return r;
 }
 /* Đọc chữ của bill → giao dịch. BIDV SmartBanking (màn “Chi tiết giao dịch” thẻ tín dụng) đọc chắc chắn; ngân hàng khác dùng bộ đọc thông báo chung */
-function billParse(txt){
+function billParse(txt,meta){
   const raw=String(txt||'').normalize('NFC').replace(/\r/g,'').replace(/[ \t]+/g,' ').trim();
   const A=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D');
   const t=A(raw).replace(/[–—−]/g,'-');
@@ -2594,7 +2610,7 @@ function billParse(txt){
   const after=(lab)=>{const m=t.match(new RegExp(lab+'\\s*:?\\s*([\\s\\S]*?)(?='+L+'|$)','i'));return m?m[1].trim():''};
   const AMT=/([+-]?)\s*(\d{1,3}(?:[.,]\s?\d{3})+|\d{4,})(?:[.,]\d{1,2}(?!\d))?\s*(VND|USD|EUR|JPY|SGD|THB|KRW|CNY|GBP|AUD|HKD|TWD)?/;
   const am=s=>{s=String(s).replace(/(\d)[OoD]/g,'$10').replace(/(\d)[OoD]/g,'$10').replace(/[Oo](\d)/g,'0$1');const m=s.match(AMT);return m?{sign:m[1]==='-'?-1:m[1]==='+'?1:0,v:ntfAmt(m[2].replace(/\s/g,'')),cur:m[3]||'VND'}:null};
-  {const sc=sacomParse(raw,t);if(sc)return sc}
+  {const sc=sacomParse(raw,t,meta);if(sc)return sc}
   {const br=bidvRcptParse(raw,t);if(br)return br}
   const isBidv=/so\s*chuan\s*chi|ngay\s*quyet\s*toan|quy\s*doi\s*noi\s*te/i.test(t);
   if(!isBidv){
@@ -2720,7 +2736,7 @@ function billScan(){
       const w=await billWorker(msg);
       for(let i=0;i<fs.length;i++){
         msg('Ảnh '+(i+1)+'/'+fs.length+': đang đọc…');
-        try{const cv=await billPrep(fs[i]);const r=await w.recognize(cv);let p=billParse(r.data.text);
+        try{const cv=await billPrep(fs[i]);const r=await w.recognize(cv);let p=billParse(r.data.text,{fdate:fs[i].lastModified});
           if(p.rcpt||p.generic){const q=billParse((await w.recognize(await billPrep(fs[i],130))).data.text);p=p.rcpt?billMerge(p,q):q.rcpt?q:p}
           R.push(await billAdd(p,o,bt))}
         catch(e){R.push({st:'bad',p:{},msg:'Ảnh '+(fs[i].name||i+1)+': '+(e.message||'lỗi')})}
