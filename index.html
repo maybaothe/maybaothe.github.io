@@ -2421,6 +2421,7 @@ async function hcSync(auto){
       tok=p.nextPageToken||'';pages++;
     }while(tok&&pages<8);
     {const Q=PUTQ;PUTQ=null;prog('Đang lưu…');await Promise.all(Q);if(!db)lsSave();if(Q.err)throw Q.err}
+    try{await hcAutoDup()}catch(_){}
     await put('settings',{...S(),id:'main',gmLast:new Date().toISOString()});
     UI.hcMsg='';if(nNew||!auto)toast(nNew?`Đã lấy ${nNew} email · ${nTx} giao dịch chờ duyệt`:'Không có email mới');
   }catch(e){
@@ -2457,6 +2458,18 @@ async function hcReparse(){
     const p=ntfParse(it.raw,{date:it.ts||nowLocal()});const o={...it,rp:2};
     if(HC_TX(p.kind)&&+p.amount>0){Object.assign(o,{kind:p.kind,amount:p.amount,status:'pending'});if(!o.merchant&&p.merchant)o.merchant=p.merchant;if(!o.last4&&p.last4)o.last4=p.last4;if(p.cardName!==undefined)o.cardName=p.cardName;delete o.review}
     await put('inbox',o)}
+  try{await hcAutoDup()}catch(_){}
+}
+/* Đối chiếu thông báo app bank (Android) với email: GD đã có từ email (trong hàng chờ hoặc đã ghi sổ từ email) → tự bỏ qua bản thông báo */
+async function hcAutoDup(){
+  let n=0;
+  for(const it of D.inbox.filter(x=>x.status==='pending'&&x.src==='android')){
+    let why='';const dp=hcSame(it);
+    if(dp&&dp.src!=='android')why='Trùng email cùng giao dịch (dùng số trên email)';
+    else{const cid=hcCard(it).cardId,t=cid&&hcDup(it,cid);if(t&&t.src){const sx=D.inbox.find(x=>x.id===t.src);if(sx&&sx.src!=='android')why='Sổ đã có GD này ghi từ email'}}
+    if(why){await put('inbox',{...it,status:'skip',dupOf:(dp&&dp.id)||'',note:((it.note||'')+' · '+why).replace(/^ · /,'')});n++}
+  }
+  return n;
 }
 /* Lần ghi gần nhất (để hoàn tác): cùng mã lô, hoặc (thư ghi trước khi có mã lô) các GD ghi liền nhau cách nhau < 15 giây */
 function hcLastBatch(){
