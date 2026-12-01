@@ -2004,7 +2004,7 @@ function ntfParse(txt,meta={}){
   const isStmt=/du no cuoi ky|sao ke|tong du no|du no hien tai|so tien thanh toan toi thieu/.test(n);
   const isCard=/\bthe\b|\bcard\b|\bvisa\b|master|\bjcb\b|amex|credit/.test(n);
   const isAcct=/\btk\b|tai khoan|\bstk\b/.test(n)&&/\bps\b|so du|\bsd\b|bien dong/.test(n)&&!/\bthe\b.*giao dich/.test(n);
-  const spendKw=/giao dich|\bgd\b|thanh toan|chi tieu|da chi|tru tien|purchase|transaction/;
+  const spendKw=/giao dich|\bgd\b|thanh toan|chi tieu|da chi|tru tien|purchase|transaction|so tien \d[\d.,]* ?vnd,? ?han muc kha dung/;
   const refundKw=/hoan tien|hoan tra|refund|tra lai|huy giao dich|dao giao dich/;
   if(isStmt)r.kind='stmt';
   else if(isAcct&&!/\bthe\b[^.]{0,40}\d{4}[^.]{0,20}giao dich/.test(n))r.kind='acct';
@@ -2023,7 +2023,7 @@ function ntfParse(txt,meta={}){
   const ti=n.search(/\bthe\b|\bcard\b/);
   if(ti>=0){
     let seg=one.slice(ti,ti+90),segN=n.slice(ti,ti+90);
-    const cut=segN.search(/giao dich|\bgd\b|thanh toan|\. |so tk|hoan|da duoc|tai /);
+    const cut=segN.search(/giao dich|\bgd\b|thanh toan|\. |so tk|hoan|da duoc|tai |so tien|han muc/);
     if(cut>0){seg=seg.slice(0,cut);segN=segN.slice(0,cut)}
     const d4=[...segN.matchAll(/(?<![\d\/])(?:[x*•]+\s?)?(\d{4})(?![\d\/])/g)].map(x=>x[1]).filter(x=>!/^(19|20)\d\d$/.test(x)||segN.includes('*'+x)||segN.includes('x'+x));
     if(d4.length)r.last4=d4[d4.length-1];
@@ -2038,6 +2038,8 @@ function ntfParse(txt,meta={}){
     if(e>0)s=s.slice(0,e);
     r.merchant=s.replace(/^(cửa hàng|cua hang|đơn vị|don vi|merchant)\s*/i,'').replace(/[.…]+$/,'').trim().slice(0,80);
   }
+  /* BIDV SmartBanking: “Thẻ …, số tiền X VND, hạn mức khả dụng tạm tính: Y VND; ĐIỂM BÁN ; ngày giờ” */
+  if(!r.merchant&&r.kind!=='stmt'){const k=one.match(/hạn mức khả dụng[^;]*;\s*([^;]+?)\s*;/i);if(k)r.merchant=k[1].trim().slice(0,80)}
   if(!r.ts&&meta.date)r.ts=meta.date;
   return r;
 }
@@ -2449,6 +2451,11 @@ async function hcReparse(){
   for(const it of D.inbox.filter(x=>x.status==='pending'&&(x.src==='android'||x.src==='paste')&&x.raw&&!(x.rp>=1))){
     const p=ntfParse(it.raw,{date:it.ts||nowLocal()});const o={...it,rp:1};
     if(p.amount&&p.amount!==+it.amount)o.amount=p.amount;
+    await put('inbox',o)}
+  /* thông báo BIDV “Thẻ …, số tiền …, hạn mức khả dụng …” trước đây bị xếp “khác” → đọc lại, đưa vào hàng chờ */
+  for(const it of D.inbox.filter(x=>x.status==='info'&&x.src==='android'&&x.kind==='other'&&x.raw&&!x.note&&!x.reviewed&&!(x.rp>=2))){
+    const p=ntfParse(it.raw,{date:it.ts||nowLocal()});const o={...it,rp:2};
+    if(HC_TX(p.kind)&&+p.amount>0){Object.assign(o,{kind:p.kind,amount:p.amount,status:'pending'});if(!o.merchant&&p.merchant)o.merchant=p.merchant;if(!o.last4&&p.last4)o.last4=p.last4;if(p.cardName!==undefined)o.cardName=p.cardName;delete o.review}
     await put('inbox',o)}
 }
 /* Lần ghi gần nhất (để hoàn tác): cùng mã lô, hoặc (thư ghi trước khi có mã lô) các GD ghi liền nhau cách nhau < 15 giây */
