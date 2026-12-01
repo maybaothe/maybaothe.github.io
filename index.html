@@ -2313,12 +2313,12 @@ function hcDup(it,cid){
   const d=String(it.ts||'').slice(0,10);
   return D.txs.find(t=>t.src!==it.id&&t.cardId===cid&&((it.appr&&t.ref===it.appr&&+t.amount===+it.amount)||(+t.amount===+it.amount&&String(t.ts).slice(0,10)===d)));
 }
-/* Chặn trùng trong hàng chờ: cùng số tiền, cùng ngân hàng, cùng 4 số cuối (hoặc thiếu), lệch ≤ 2 phút (giữa thông báo app và email: ≤ 30 phút) → coi là một giao dịch */
+/* Chặn trùng trong hàng chờ: cùng số tiền, cùng ngân hàng, cùng 4 số cuối (hoặc thiếu), lệch ≤ 2 phút (giữa thông báo app và email: ≤ 24 giờ) → coi là một giao dịch */
 function hcSame(it){
   if(!HC_TX(it.kind)||!(+it.amount>0)||String(it.ts||'').length<16)return null;
   const t0=new Date(String(it.ts).slice(0,16)).getTime();if(!isFinite(t0))return null;
   const mz=v=>ntfNz(String(v||'')).replace(/[^a-z0-9]/g,'');
-  return D.inbox.find(x=>x.id!==it.id&&x.msgId!==it.msgId&&!(((x.src==='android')===(it.src==='android'))&&((x.appr&&it.appr&&x.appr!==it.appr)||(x.merchant&&it.merchant&&mz(x.merchant)!==mz(it.merchant))))&&x.status!=='ignored'&&x.status!=='skip'&&HC_TX(x.kind)&&+x.amount===+it.amount&&(!x.bank||!it.bank||x.bank===it.bank)&&(!x.last4||!it.last4||x.last4===it.last4)&&String(x.ts||'').length>=16&&Math.abs(new Date(String(x.ts).slice(0,16)).getTime()-t0)<=((x.src==='android')!==(it.src==='android')?1800000:120000))||null;
+  return D.inbox.find(x=>x.id!==it.id&&x.msgId!==it.msgId&&!(((x.src==='android')===(it.src==='android'))&&((x.appr&&it.appr&&x.appr!==it.appr)||(x.merchant&&it.merchant&&mz(x.merchant)!==mz(it.merchant))))&&x.status!=='ignored'&&x.status!=='skip'&&HC_TX(x.kind)&&+x.amount===+it.amount&&(!x.bank||!it.bank||x.bank===it.bank)&&(!x.last4||!it.last4||x.last4===it.last4)&&String(x.ts||'').length>=16&&Math.abs(new Date(String(x.ts).slice(0,16)).getTime()-t0)<=((x.src==='android')!==(it.src==='android')?86400000:120000))||null;
 }
 /* Tạo bản ghi hàng chờ từ một email */
 /* Một số ngân hàng (VD VIB Max) gửi phần "chữ thường" của email là nguyên mã HTML → đổi sang chữ trước khi đọc */
