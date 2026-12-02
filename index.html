@@ -454,7 +454,7 @@ async function initStore(){
       const arr=snap.docs.map(d=>({id:d.id,...d.data()}));
       if(col==='settings'){D.settings=arr.find(x=>x.id==='main')||{}}else D[col]=arr;DV++;
       D.loaded=(D.loaded||0)+1;render();
-      if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}
+      if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}if(col==='cards'&&!window._ulM){window._ulM=1;setTimeout(()=>{try{ulMig()}catch(_){}},3500)}
       if(col==='inbox'&&!window._hcRP){window._hcRP=1;setTimeout(()=>{try{hcReparse()}catch(_){}},2000)}
     },e=>{D.loaded=(D.loaded||0)+1;toast('Lỗi đồng bộ: '+(e.message||e.code||''));render()});
   });
@@ -2447,6 +2447,19 @@ async function wbMig(){
   }
   await put('settings',{...S(),id:'main',wbMig1:1});
   toast('Đã cập nhật '+L.length+' thẻ JCB Wellbeing: 8099 hoặc 6300');
+}
+/* 02/12/2026: thẻ JCB Ultimate — dòng doanh số (DS) cần 10tr/kỳ; cà MCC nào (kể cả 5812) cũng cộng vào DS */
+async function ulMig(){
+  if(S().ulMig1)return;
+  const L=D.cards.filter(c=>/u?l?ti?mate/.test(noAccent(String((c.bank||'')+' '+(c.type||'')+' '+(c.name||''))).toLowerCase())&&(c.rules||[]).some(isDS));
+  if(!L.length)return;
+  let n=0;
+  for(const c of L){
+    const rules=(c.rules||[]).map(r=>isDS(r)&&+r.need!==10000000?(n++,{...r,need:10000000}):r);
+    await put('cards',{...c,rules});
+  }
+  await put('settings',{...S(),id:'main',ulMig1:1});
+  toast('Đã sửa doanh số '+L.length+' thẻ JCB Ultimate: 10.000.000 ₫/kỳ');
 }
 async function hcReparse(){
   for(const it of D.inbox.filter(x=>x.status==='pending'&&(x.src==='android'||x.src==='paste')&&x.raw&&!(x.rp>=1))){
