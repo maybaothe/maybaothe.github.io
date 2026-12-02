@@ -454,6 +454,7 @@ async function initStore(){
       const arr=snap.docs.map(d=>({id:d.id,...d.data()}));
       if(col==='settings'){D.settings=arr.find(x=>x.id==='main')||{}}else D[col]=arr;DV++;
       D.loaded=(D.loaded||0)+1;render();
+      try{ijSync()}catch(_){}
       if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}if(col==='cards'&&!window._ulM){window._ulM=1;setTimeout(()=>{try{ulMig()}catch(_){}},3500)}
       if(col==='inbox'&&!window._hcRP){window._hcRP=1;setTimeout(()=>{try{hcReparse()}catch(_){}},2000)}
     },e=>{D.loaded=(D.loaded||0)+1;toast('Lỗi đồng bộ: '+(e.message||e.code||''));render()});
@@ -1567,6 +1568,17 @@ addEventListener('hashchange',route);
 'use strict';
 /* ===== Trợ lý AI tra cứu ===== */
 const BOT={open:false,busy:false,turns:[],msgs:[],ctl:null,sample:undefined};
+/* ===== Đồng bộ sang iJarvis (trợ lý giọng nói) — chỉ gửi bản tóm tắt thẻ, không gửi số thẻ đầy đủ ===== */
+let _ijT=0,_ijLast='',_ijAt=0;
+function ijSync(){clearTimeout(_ijT);_ijT=setTimeout(async()=>{try{
+  if(typeof firebase==='undefined'||!firebase.auth().currentUser||!V||!V.cards||!D.cards.length)return;
+  const cards=botCards(),sig=JSON.stringify(cards);
+  if(sig===_ijLast&&Date.now()-_ijAt<30*60e3)return;
+  const tok=await firebase.auth().currentUser.getIdToken();
+  const r=await fetch('https://ijarvis-red.vercel.app/api/sync',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({cards,ts:new Date().toISOString()})});
+  if(r.ok){_ijLast=sig;_ijAt=Date.now()}
+}catch(e){}},8000)}
+setInterval(ijSync,30*60e3);
 const bdmy=s=>{s=String(s||'');return s.length>=10?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4)+(s.length>10?' '+s.slice(11,16):''):s};
 const cardLbl=c=>c?[c.bank,c.name,c.last4?'*'+c.last4:'',c.owner?'('+c.owner+')':''].filter(Boolean).join(' '):'(chưa gán thẻ)';
 function botCards(){
