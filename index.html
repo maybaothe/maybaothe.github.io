@@ -479,7 +479,7 @@ let V=null;
 /* Tiến độ mục tiêu của 1 thẻ trong 1 kỳ. Thẻ có "Hoàn tối đa chung" (VD Sacom Cashback 680k: 4789 hoàn 16,8% HOẶC 5411 hoàn 6,8%):
    đủ khi tổng hoàn đạt trần chung; mục tiêu = số đã cà + số còn phải cà theo MCC đang dùng. */
 /* Dòng doanh số (mã MCC 'DS', 'DS POS', 'POS DS', 'Doanh số'): mọi MCC cà trong kỳ đều cộng vào (VD BIDV JCB Ultimate cà 5812 hay 5814 đều tính) */
-function isDS(r){return /(^|[^a-z])ds([^a-z]|$)|doanh ?so/.test(noAccent(String(r&&r.code||'')).toLowerCase())}
+function isDS(r){if(r&&Array.isArray(r.tiers)&&r.tiers.length)return true;return /(^|[^a-z])ds([^a-z]|$)|doanh ?so/.test(noAccent(String(r&&r.code||'')).toLowerCase())}
 function dsAll(c,key){return sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&V.tx[t.id]&&V.tx[t.id].cycle===key),t=>t.amount)}
 function capProg(c,L){
   const rules=c.rules||[];
@@ -582,9 +582,10 @@ function derive(){
     const c=cm[t.cardId],amt=+t.amount||0,r=c&&(c.rules||[]).find(x=>String(x.code)===String(t.mcc));
     const fp=t.feePct!=null&&t.feePct!==''?+t.feePct:(r?+r.feePct||0:0),ff=t.feeFix!=null&&t.feeFix!==''?+t.feeFix:(r?+r.feeFix||0:0),fee=amt*fp/100+ff;
     const cyc=c?ymd(rEnd(c,pd(t.ts))):'';let rf=0;
-    const tiers=r&&Array.isArray(r.tiers)&&r.tiers.length?r.tiers:null;
-    if(tiers){const k=t.cardId+'|T'+r.code+'|'+cyc,b=used[k]||0,f=v=>Math.max(0,...tiers.filter(x=>v>=+x.min).map(x=>+x.amt));rf=Math.max(0,f(b+amt)-f(b));if(t.status!=='planned')used[k]=b+amt}
-    else if(r){const raw=amt*(+r.pct||0)/100,cap=+r.target>0?+r.target:Infinity,k=t.cardId+'|'+r.code+'|'+cyc;if(c&&+c.capAll>0){const k2=t.cardId+'|ALL|'+cyc;rf=Math.max(0,Math.min(raw,cap-(used[k]||0),+c.capAll-(used[k2]||0)));if(t.status!=='planned')used[k2]=(used[k2]||0)+rf}else rf=Math.max(0,Math.min(raw,cap-(used[k]||0)));if(t.status!=='planned')used[k]=(used[k]||0)+rf}
+    /* Hoàn theo bậc (VD VPB StepUp ≥10tr/≥100tr): doanh số tính trên MỌI giao dịch của thẻ, cà MCC nào cũng cộng */
+    const tr=c&&(c.rules||[]).find(x=>Array.isArray(x.tiers)&&x.tiers.length);
+    if(tr){const tiers=tr.tiers,k=t.cardId+'|T'+tr.code+'|'+cyc,b=used[k]||0,f=v=>Math.max(0,...tiers.filter(x=>v>=+x.min).map(x=>+x.amt));rf+=Math.max(0,f(b+amt)-f(b));if(t.status!=='planned')used[k]=b+amt}
+    if(r&&!(Array.isArray(r.tiers)&&r.tiers.length)){const raw=amt*(+r.pct||0)/100,cap=+r.target>0?+r.target:Infinity,k=t.cardId+'|'+r.code+'|'+cyc;if(c&&+c.capAll>0){const k2=t.cardId+'|ALL|'+cyc;const rr=Math.max(0,Math.min(raw,cap-(used[k]||0),+c.capAll-(used[k2]||0)));rf+=rr;if(t.status!=='planned')used[k2]=(used[k2]||0)+rr;if(t.status!=='planned')used[k]=(used[k]||0)+rr}else{const rr=Math.max(0,Math.min(raw,cap-(used[k]||0)));rf+=rr;if(t.status!=='planned')used[k]=(used[k]||0)+rr}}
     const minOk=!(c&&+c.minTotal>0)||(totSp[t.cardId+'|'+cyc+(t.status==='planned'?'|P':'')]||0)>=+c.minTotal;
     if(!minOk)rf=0;
     if(t.refundFinal!=null&&t.refundFinal!=='')rf=+t.refundFinal;
