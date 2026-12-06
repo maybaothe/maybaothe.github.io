@@ -2021,7 +2021,7 @@ function ntfParse(txt,meta={}){
   const refundKw=/hoan tien|hoan tra|refund|tra lai|huy giao dich|dao giao dich/;
   if(isStmt)r.kind='stmt';
   else if(isAcct&&!/\bthe\b[^.]{0,40}\d{4}[^.]{0,20}giao dich/.test(n))r.kind='acct';
-  else if(isCard&&/thanh toan (?:\S+ ){0,4}vao the|thanh toan du no|tra no the|cam on quy khach da thanh toan/.test(n))r.kind='payment';
+  else if(isCard&&(/thanh toan (?:\S+ ){0,4}vao the|thanh toan du no|thanh toan (?:the tin dung|tttd|the tdqt)|\btt (?:the tin dung|tttd)\b|tra no the|nop tien (?:vao )?the|cam on quy khach da thanh toan/.test(n)||(/phat sinh ?\+ ?\d/.test(n)&&!refundKw.test(n))))r.kind='payment';
   else if(isCard&&refundKw.test(n))r.kind='refund';
   else if(isCard&&spendKw.test(n))r.kind='spend';
   // số tiền
@@ -2495,6 +2495,11 @@ async function hcReparse(){
   for(const it of D.inbox.filter(x=>x.status==='info'&&x.src==='android'&&x.kind==='other'&&x.raw&&!x.note&&!x.reviewed&&!(x.rp>=2))){
     const p=ntfParse(it.raw,{date:it.ts||nowLocal()});const o={...it,rp:2};
     if(HC_TX(p.kind)&&+p.amount>0){Object.assign(o,{kind:p.kind,amount:p.amount,status:'pending'});if(!o.merchant&&p.merchant)o.merchant=p.merchant;if(!o.last4&&p.last4)o.last4=p.last4;if(p.cardName!==undefined)o.cardName=p.cardName;delete o.review}
+    await put('inbox',o)}
+  /* thông báo “Phát sinh +… THANH TOAN THE TIN DUNG” trước đây bị xếp Chi tiêu → chuyển sang Thanh toán thẻ */
+  for(const it of D.inbox.filter(x=>x.status==='pending'&&(x.src==='android'||x.src==='paste')&&x.raw&&x.kind!=='payment'&&!(x.rp>=3))){
+    const p=ntfParse(it.raw,{date:it.ts||nowLocal()});const o={...it,rp:3};
+    if(p.kind==='payment'){o.kind='payment';delete o.mcc}
     await put('inbox',o)}
   try{await hcAutoDup()}catch(_){}
 }
