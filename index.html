@@ -455,7 +455,7 @@ async function initStore(){
       if(col==='settings'){D.settings=arr.find(x=>x.id==='main')||{}}else D[col]=arr;DV++;
       D.loaded=(D.loaded||0)+1;render();
       try{ijSync()}catch(_){}
-      if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}if(col==='cards'&&!window._cnM){window._cnM=1;setTimeout(()=>{try{cnMig()}catch(_){}},4500)}if(col==='cards'&&!window._ulM){window._ulM=1;setTimeout(()=>{try{ulMig()}catch(_){}},3500)}
+      if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}if(col==='cards'&&!window._l4M){window._l4M=1;setTimeout(()=>{try{l4Mig()}catch(_){}},3500)}if(col==='cards'&&!window._cnM){window._cnM=1;setTimeout(()=>{try{cnMig()}catch(_){}},4500)}if(col==='cards'&&!window._ulM){window._ulM=1;setTimeout(()=>{try{ulMig()}catch(_){}},3500)}
       if(col==='inbox'&&!window._hcRP){window._hcRP=1;setTimeout(()=>{try{hcReparse()}catch(_){}},2000)}
     },e=>{D.loaded=(D.loaded||0)+1;toast('Lỗi đồng bộ: '+(e.message||e.code||''));render()});
   });
@@ -2465,6 +2465,13 @@ async function wbMig(){
 const CN_NET=/\b(visa|master ?card|master|jcb|napas|union ?pay|amex|american express)\b/gi;
 function cnBase(n){n=String(n||'').replace(/\(\s*cop(y|ie)\s*\d*\s*\)/gi,' ').replace(/\s+/g,' ').trim();const x=n.replace(CN_NET,' ').replace(/[-·]+/g,' ').replace(/\s+/g,' ').trim();return x||n}
 function cnName(n,bank,id){const b=cnBase(n),k=b.toLowerCase(),m={};(D.cards||[]).forEach(c=>{if(c.id===id||c.bank!==bank)return;const v=cnBase(c.name);if(v.toLowerCase()===k)m[v]=(m[v]||0)+1});const e=Object.entries(m).sort((a,b)=>b[1]-a[1]);return e.length?e[0][0]:b}
+/* 06/12/2026: thẻ SHB Cashback của Cam Hương nhập nhầm đuôi trùng thẻ Hoàng Ân → sửa thành 5524 */
+async function l4Mig(){
+  if(S().l4Mig1)return;
+  const c=D.cards.find(x=>x.id==='c029'&&/shb/i.test(x.bank||'')&&/cam huong/.test(noAccent(x.owner||'').toLowerCase()));
+  if(c&&String(c.last4)!=='5524'){await put('cards',{...c,last4:'5524'});toast('Đã sửa 4 số cuối thẻ SHB Cashback — PHAM THI CAM HUONG thành 5524')}
+  await put('settings',{...S(),id:'main',l4Mig1:1});
+}
 async function cnMig(){
   if(S().cnMig1)return;
   const cnt={};D.cards.forEach(c=>{const v=cnBase(c.name),k=c.bank+'|'+v.toLowerCase();(cnt[k]=cnt[k]||{})[v]=(cnt[k][v]||0)+1});
