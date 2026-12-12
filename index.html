@@ -455,7 +455,7 @@ async function initStore(){
       if(col==='settings'){D.settings=arr.find(x=>x.id==='main')||{}}else D[col]=arr;DV++;
       D.loaded=(D.loaded||0)+1;render();
       try{ijSync()}catch(_){}
-      if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}if(col==='cards'&&!window._l4M){window._l4M=1;setTimeout(()=>{try{l4Mig()}catch(_){}},3500)}if(col==='cards'&&!window._cnM){window._cnM=1;setTimeout(()=>{try{cnMig()}catch(_){}},4500)}if(col==='cards'&&!window._ulM){window._ulM=1;setTimeout(()=>{try{ulMig()}catch(_){}},3500)}
+      if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}if(col==='cards'&&!window._l4M){window._l4M=1;setTimeout(()=>{try{l4Mig()}catch(_){}},3500)}if(col==='cards'&&!window._cnM){window._cnM=1;setTimeout(()=>{try{cnMig()}catch(_){}},4500)}if(col==='cards'&&!window._qtM){window._qtM=1;setTimeout(()=>{try{qtMig()}catch(_){}},5500)}if(col==='cards'&&!window._ulM){window._ulM=1;setTimeout(()=>{try{ulMig()}catch(_){}},3500)}
       if(col==='inbox'&&!window._hcRP){window._hcRP=1;setTimeout(()=>{try{hcReparse()}catch(_){}},2000)}
     },e=>{D.loaded=(D.loaded||0)+1;toast('Lỗi đồng bộ: '+(e.message||e.code||''));render()});
   });
@@ -708,13 +708,21 @@ function progress(c,x){
   return `<div class="hint" style="text-transform:uppercase;letter-spacing:.06em;font-weight:700;margin-bottom:10px">Tiến độ chi tiêu · ${x.rMonth?'kỳ hoàn tiền tháng '+dm(x.rStart)+' – '+dm(x.rEnd):'kỳ sao kê '+dm(x.curSt)}</div>${body?`<div class="pg-grid">${body}</div>`:`<div class="hint">${rules.length?'Chưa có giao dịch theo MCC trong kỳ này.':'Chưa cấu hình MCC — bấm nút MCC để thêm.'}</div>`}`;
 }
 const ib=(a,id,ic,t,cls='')=>`<button type="button" class="ib ${cls}" data-a="${a}" data-id="${esc(id)}" title="${t}" aria-label="${t}">${ico(ic,16)}</button>`;
+/* Tiến độ doanh số theo quý dương lịch (VD BIDV Infinite 100tr/quý tặng voucher) */
+function qProg(c){
+  const tg=+c.qTarget||0;if(!(tg>0))return '';
+  const t0=ymd(V.ref),y=+t0.slice(0,4),q=Math.floor((+t0.slice(5,7)-1)/3),m1=q*3+1,p2=n=>String(n).padStart(2,'0');
+  const from=y+'-'+p2(m1)+'-01',to=dsLast(y+'-'+p2(m1+2)),left=diff(V.ref,pd(to));
+  const sp=sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&String(t.ts).slice(0,10)>=from&&String(t.ts).slice(0,10)<=to),t=>+t.amount||0),done=sp>=tg;
+  return `<div class="mp"><div class="mph"><span>${done?'✓ ':''}Doanh số quý ${q+1}/${y}${c.qNote?' · '+esc(c.qNote):''}</span><b>${fmt(sp)} / ${fmt(tg)}</b></div>${prog(done?tg:Math.min(sp,tg*0.95),tg,done?'g':sp?'w':'')}<div class="hint" style="font-size:11px;text-align:right;margin-top:2px">${done?'<span class="pos">Đã đạt mốc quý</span>':'thiếu <b class="neg">'+fmt(tg-sp)+' ₫</b>'} · ${dm(pd(from))}–${dm(pd(to))} · còn ${Math.max(0,left)} ngày</div></div>`;
+}
 function miniProg(c,x){
-  const rs=(c.rules||[]).filter(r=>+r.need>0);if(!rs.length)return '';
+  const qb=qProg(c),rs=(c.rules||[]).filter(r=>+r.need>0);if(!rs.length)return qb?`<div class="mpw">${qb}</div>`:'';
   const tot=x.minTotal>0?(()=>{const done=x.totSpend>=x.minTotal;return `<div class="mp"><div class="mph"><span>${done?'✓ ':''}Tổng doanh số thẻ (điều kiện)</span><b>${fmt(x.totSpend)} / ${fmt(x.minTotal)}</b></div>${prog(done?x.minTotal:Math.min(x.totSpend,x.minTotal*0.95),x.minTotal,done?'g':x.totSpend?'w':'')}${!done?`<div class="hint" style="font-size:11px;text-align:right;margin-top:2px">thiếu <b class="neg">${fmt(x.totMiss)} ₫</b> mới được hoàn</div>`:''}</div>`})():'';
   const rows=tot+rs.map(r=>{const sp=isDS(r)?dsAll(c,x.rKey):sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&String(t.mcc)===String(r.code)&&V.tx[t.id]&&V.tx[t.id].cycle===x.rKey),t=>t.amount),need=+r.need,done=sp>=need||(+c.capAll>0&&x.spent>=x.need);
     return `<div class="mp"><div class="mph"><span>${done?'✓ ':''}${+c.capAll>0&&r!==rs[0]?'hoặc ':''}MCC ${esc(r.code)}</span><b>${fmt(sp)} / ${fmt(need)}</b></div>${prog(done?need:Math.min(sp,need*0.95),need,done?'g':sp?'w':'')}${!done&&sp>0?`<div class="hint" style="font-size:11px;text-align:right;margin-top:2px">thiếu <b class="neg">${fmt(Math.max(0,need-sp))} ₫</b></div>`:''}</div>`}).join('');
   const ok=x.spent>=x.need&&!(x.totMiss>0);
-  return `<div class="mpw"><div class="hint mpt">Tiến độ chi tiêu · ${x.rMonth?'tháng '+dm(x.rStart)+'–'+dm(x.rEnd):'SK '+dm(x.curSt)}</div>${rows}<div class="hint mpf">${ok?'<span class="pos">Đã cà đủ</span>':'Còn thiếu '+money(x.miss)+(x.dts<=S().spendDays?' · còn '+x.daysLeft+' ngày':'')}</div></div>`;
+  return `<div class="mpw"><div class="hint mpt">Tiến độ chi tiêu · ${x.rMonth?'tháng '+dm(x.rStart)+'–'+dm(x.rEnd):'SK '+dm(x.curSt)}</div>${rows}<div class="hint mpf">${ok?'<span class="pos">Đã cà đủ</span>':'Còn thiếu '+money(x.miss)+(x.dts<=S().spendDays?' · còn '+x.daysLeft+' ngày':'')}</div>${qb}</div>`;
 }
 function cardRow(c){
   const x=V.cards[c.id],sv=D.savings.find(s=>s.id===c.linkedSavingId),left=(+c.limit||0)-x.debt,cy1=x.closed[0],d1=cy1?diff(V.ref,cy1.due):null,warn=d1!==null&&d1<=S().alertDays;
@@ -766,7 +774,7 @@ const KL2={spend:['Chi tiêu','a'],payment:['Thanh toán','g'],cashback:['Hoàn 
 const isEm=t=>!!t&&!!t.src;const emTr=t=>isEm(t)?'<tr class="em" title="Lấy tự động từ email/thông báo">':'<tr>';const emK=t=>isEm(t)?'<span class="emk">MAIL</span>':'';
 function allRow(t){
   const c=D.cards.find(x=>x.id===t.cardId);
-  return `${emTr(t)}<td>${dtShow(t.ts)}${emK(t)}</td><td>${c?cname(c)+`<div class="hint">${esc(c.owner||'')}</div>`:`<select class="asg" data-asg="${t.id}" aria-label="Gán thẻ"><option value="">⚠ Chọn thẻ…</option>${cardOpts('')}</select>`}</td><td>${chip(KL2[t.kind][0],KL2[t.kind][1])}</td><td></td><td class="dsc">${esc(t.note||'')}</td><td class="n"><b>${fmt(t.amount)}</b></td><td></td><td></td><td></td><td></td><td><div class="row" style="flex-wrap:nowrap">${btn('','tx-edit',t.id,'ic1','edit')}${btn('','tx-del',t.id,'ic1 d','trash')}</div></td></tr>`;
+  return `${emTr(t)}<td>${dtShow(t.ts)}${emK(t)}</td><td>${c?cname(c)+`<div class="hint">${esc(c.owner||'')}</div>`:`<select class="asg" data-asg="${t.id}" aria-label="Gán thẻ"><option value="">⚠ Chọn thẻ…</option>${cardOpts('')}</select>`}</td><td>${chip(KL2[t.kind][0],KL2[t.kind][1])}</td><td></td><td class="dsc">${esc(t.note||'')}</td><td class="n"><b>${fmt(t.amount)}</b></td><td></td><td></td><td></td><td></td><td><div class="row" style="flex-wrap:nowrap">${btn('','tx-edit',t.id,'ic1','edit')}${btn('','tx-clone',t.id,'ic1','copy')}${btn('','tx-del',t.id,'ic1 d','trash')}</div></td></tr>`;
 }
 function txRow(t,all){
   const c=D.cards.find(x=>x.id===t.cardId),x=V.tx[t.id]||{},pl=t.status==='planned';
@@ -795,7 +803,7 @@ function pgGiaoDich(){
   if(sp)return h+`<div class="card tw"><table class="txt"><thead><tr><th>Ngày</th><th>Thẻ / chủ thẻ</th>${tab==='all'?'<th>Loại</th>':''}<th>MCC</th><th>Nội dung</th><th class="n">Số tiền</th><th class="n">Phí</th><th class="n">Back</th><th class="n" title="Lợi nhuận = Hoàn − Phí">Lợi nhuận</th><th>Back</th><th></th></tr></thead><tbody>${L.slice(0,UI.txLim||100).map(t=>tab==='all'?(t.kind==='spend'?txRow(t,true):allRow(t)):txRow(t)).join('')}</tbody></table>${L.length>(UI.txLim||100)?`<div class="row" style="justify-content:center;gap:8px;margin:10px 0"><span class="hint">Đang hiện ${UI.txLim||100}/${L.length} giao dịch mới nhất</span>${btn('Xem thêm 100','tx-more',null,'s')}</div>`:''}</div>`;
   const KL={payment:['Thanh toán','g'],cashback:['Hoàn tiền','a'],points:['Tích điểm','w']};
   if(tab==='cashback')h+=`<div class="card" style="padding:10px 14px">Tổng hoàn tiền: <b class="pos">${fmt(sum(L,t=>+t.amount||0))} ₫</b> <span class="hint">· ${L.length} giao dịch theo bộ lọc</span></div>`;
-  return h+`<div class="card tw"><table><thead><tr><th>Ngày</th><th>Thẻ / chủ thẻ</th><th>Loại</th><th class="n">Số tiền / điểm</th><th>Ghi chú</th><th></th></tr></thead><tbody>${L.slice(0,UI.txLim||100).map(t=>{const c=D.cards.find(x=>x.id===t.cardId);return `${emTr(t)}<td>${dtShow(t.ts)}${emK(t)}</td><td>${c?cname(c)+`<div class="hint">${esc(c.owner||'')}</div>`:`<select class="asg" data-asg="${t.id}" aria-label="Gán thẻ"><option value="">⚠ Chọn thẻ…</option>${cardOpts('')}</select>`}</td><td>${chip(KL[t.kind][0],KL[t.kind][1])}</td><td class="n"><b>${fmt(t.amount)}</b></td><td>${esc(t.note||'')}</td><td><div class="row" style="flex-wrap:nowrap">${btn('','tx-edit',t.id,'ic1','edit')}${btn('','tx-del',t.id,'ic1 d','trash')}</div></td></tr>`}).join('')}</tbody></table></div>`;
+  return h+`<div class="card tw"><table><thead><tr><th>Ngày</th><th>Thẻ / chủ thẻ</th><th>Loại</th><th class="n">Số tiền / điểm</th><th>Ghi chú</th><th></th></tr></thead><tbody>${L.slice(0,UI.txLim||100).map(t=>{const c=D.cards.find(x=>x.id===t.cardId);return `${emTr(t)}<td>${dtShow(t.ts)}${emK(t)}</td><td>${c?cname(c)+`<div class="hint">${esc(c.owner||'')}</div>`:`<select class="asg" data-asg="${t.id}" aria-label="Gán thẻ"><option value="">⚠ Chọn thẻ…</option>${cardOpts('')}</select>`}</td><td>${chip(KL[t.kind][0],KL[t.kind][1])}</td><td class="n"><b>${fmt(t.amount)}</b></td><td>${esc(t.note||'')}</td><td><div class="row" style="flex-wrap:nowrap">${btn('','tx-edit',t.id,'ic1','edit')}${btn('','tx-clone',t.id,'ic1','copy')}${btn('','tx-del',t.id,'ic1 d','trash')}</div></td></tr>`}).join('')}</tbody></table></div>`;
 }
 
 /* ===== Quản lý MCC ===== */
@@ -1069,13 +1077,13 @@ function cardForm(c0){
   ${fld('4 số cuối',inp('last4',c.last4,'1234','inputmode="numeric" maxlength="4"'))}${fld('Số cuối thẻ phi vật lý / thẻ ảo (nếu có)',inp('alt4',c.alt4||'','VD: 8920 (nhiều số cách nhau dấu phẩy)'))}${fld('Hết hạn (MM/YY)',inp('expiry',c.expiry,'12/29','maxlength="5"'))}${fld('Chủ thẻ',ownerBox('name="owner"',c.owner))}${fld('Thiết bị chứa thẻ/tài khoản',inp('device',c.device,'VD: điện thoại 1'))}
   ${fld('Số TK nhận thanh toán (VietQR)',inp('vietqrAcc',c.vietqrAcc,'Số tài khoản/thẻ của ngân hàng','inputmode="numeric"'),'w2')}
   ${fld('Hạn mức (₫)',minp('limit',c.limit))}${fld('Hạn mức huy động (₫)',minp('mobLimit',c.mobLimit))}
-  ${fld('Ngày sao kê (1–31)',inp('stmtDay',c.stmtDay,'20','inputmode="numeric" required'))}${fld('Ngày đến hạn TT (1–31)',inp('dueDay',c.dueDay,'15','inputmode="numeric" required'))}${fld('Thời gian bút toán (ngày)',inp('postDays',c.postDays??'','2','inputmode="numeric"'))}${fld('Phí hội viên / phí cố định (₫)',minp('memFee',c.memFee))}${fld('Thu mỗi (tháng)',inp('memMonths',c.memMonths||'','1','inputmode="numeric"'))}${fld('Hoàn tối đa chung cả thẻ/kỳ (₫) — trống nếu mỗi MCC có trần riêng',minp('capAll',c.capAll),'w2')}${fld('Doanh số tối thiểu cả thẻ/kỳ để được hoàn (₫) — trống nếu không có',minp('minTotal',c.minTotal),'w2')}
+  ${fld('Ngày sao kê (1–31)',inp('stmtDay',c.stmtDay,'20','inputmode="numeric" required'))}${fld('Ngày đến hạn TT (1–31)',inp('dueDay',c.dueDay,'15','inputmode="numeric" required'))}${fld('Thời gian bút toán (ngày)',inp('postDays',c.postDays??'','2','inputmode="numeric"'))}${fld('Phí hội viên / phí cố định (₫)',minp('memFee',c.memFee))}${fld('Thu mỗi (tháng)',inp('memMonths',c.memMonths||'','1','inputmode="numeric"'))}${fld('Hoàn tối đa chung cả thẻ/kỳ (₫) — trống nếu mỗi MCC có trần riêng',minp('capAll',c.capAll),'w2')}${fld('Doanh số tối thiểu cả thẻ/kỳ để được hoàn (₫) — trống nếu không có',minp('minTotal',c.minTotal),'w2')}${fld('Mục tiêu doanh số theo quý (₫) — VD 100.000.000 để nhận voucher; trống nếu không có',minp('qTarget',c.qTarget),'w2')}${fld('Quà khi đạt mốc quý',inp('qNote',c.qNote||'','VD: Voucher'),'w2')}
   ${fld('Dư nợ ban đầu (₫)',minp('openingDebt',c.openingDebt))}
   ${fld('Kỳ hoàn tiền',sel('rcMode',[['stmt','Theo kỳ sao kê'],['month','Theo tháng dương lịch (từ ngày 1) — thẻ BIDV']],rcm(c)?'month':'stmt'),'w2')}
   ${fld('Vai trò',sel('role',[['main','Thẻ chính'],['sub','Thẻ phụ (dùng chung hạn mức)']],c.role||'main'))}
   ${fld('Chấp sổ tiết kiệm',`<select name="linkedSavingId">${savOpts(c.bank,c.owner,c.linkedSavingId,c.id)}</select>`,'w2')}</div>`,
   {cid:c.id||"",onSubmit:async o=>{
-    const n={...c};delete n.__clone;Object.assign(n,{bank:o.bank,type:'',name:cnName(o.name,o.bank,c.id),last4:o.last4.replace(/\D/g,'').slice(-4),alt4:String(o.alt4||'').split(/[^0-9]+/).filter(x=>x.length===4).join(', '),expiry:o.expiry.trim(),owner:o.owner.trim(),device:o.device.trim(),vietqrAcc:o.vietqrAcc.replace(/\s/g,''),limit:num(o.limit),mobLimit:num(o.mobLimit),stmtDay:Math.min(31,Math.max(1,num(o.stmtDay)||1)),dueDay:Math.min(31,Math.max(1,num(o.dueDay)||1)),postDays:num(o.postDays),memFee:num(o.memFee),memMonths:Math.max(1,num(o.memMonths)||1),capAll:num(o.capAll),minTotal:num(o.minTotal),openingDebt:num(o.openingDebt),role:o.role,rcMonth:o.rcMode==='month',rules:c.rules||[]});
+    const n={...c};delete n.__clone;Object.assign(n,{bank:o.bank,type:'',name:cnName(o.name,o.bank,c.id),last4:o.last4.replace(/\D/g,'').slice(-4),alt4:String(o.alt4||'').split(/[^0-9]+/).filter(x=>x.length===4).join(', '),expiry:o.expiry.trim(),owner:o.owner.trim(),device:o.device.trim(),vietqrAcc:o.vietqrAcc.replace(/\s/g,''),limit:num(o.limit),mobLimit:num(o.mobLimit),stmtDay:Math.min(31,Math.max(1,num(o.stmtDay)||1)),dueDay:Math.min(31,Math.max(1,num(o.dueDay)||1)),postDays:num(o.postDays),memFee:num(o.memFee),memMonths:Math.max(1,num(o.memMonths)||1),capAll:num(o.capAll),minTotal:num(o.minTotal),qTarget:num(o.qTarget),qNote:String(o.qNote||'').trim(),openingDebt:num(o.openingDebt),role:o.role,rcMonth:o.rcMode==='month',rules:c.rules||[]});
     const old=c.linkedSavingId||'';n.linkedSavingId=o.linkedSavingId||'';
     await put('cards',n);
     for(const s of D.savings){if(s.cardId===n.id&&s.id!==n.linkedSavingId)await put('savings',{...s,cardId:''});if(s.id===n.linkedSavingId&&s.cardId!==n.id){await put('savings',{...s,cardId:n.id})}}
@@ -1083,7 +1091,7 @@ function cardForm(c0){
   }});
 }
 function cloneCard(c){
-  const k={};['bank','type','owner','device','vietqrAcc','limit','mobLimit','memFee','memMonths','capAll','minTotal','stmtDay','dueDay','postDays','role','shared','rcMonth'].forEach(f=>{if(c[f]!==undefined)k[f]=c[f]});
+  const k={};['bank','type','owner','device','vietqrAcc','limit','mobLimit','memFee','memMonths','capAll','minTotal','qTarget','qNote','stmtDay','dueDay','postDays','role','shared','rcMonth'].forEach(f=>{if(c[f]!==undefined)k[f]=c[f]});
   k.name=c.name||'';k.rules=JSON.parse(JSON.stringify(c.rules||[]));k.__clone=1;k.__src=c;cardForm(k);
 }
 /* Clone nhiều thẻ: phần chung lấy từ thẻ gốc, mỗi dòng là một thẻ mới */
@@ -1105,7 +1113,7 @@ function cloneForm(c){
   <h4 class="clh">Thông tin chung</h4>
   <div class="fg">${fld('Ngân hàng',sel('bank',BANKS,c.bank||'VIB'))}${fld('Số TK nhận thanh toán (VietQR)',inp('vietqrAcc',c.vietqrAcc,'Số tài khoản/thẻ','inputmode="numeric"'),'w2')}
   ${fld('Hạn mức (₫)',minp('limit',c.limit))}${fld('Hạn mức huy động (₫)',minp('mobLimit',c.mobLimit))}
-  ${fld('Ngày sao kê (1–31)',inp('stmtDay',c.stmtDay,'20','inputmode="numeric" required'))}${fld('Ngày đến hạn TT (1–31)',inp('dueDay',c.dueDay,'15','inputmode="numeric" required'))}${fld('Thời gian bút toán (ngày)',inp('postDays',c.postDays??'','2','inputmode="numeric"'))}${fld('Phí hội viên / phí cố định (₫)',minp('memFee',c.memFee))}${fld('Thu mỗi (tháng)',inp('memMonths',c.memMonths||'','1','inputmode="numeric"'))}${fld('Hoàn tối đa chung cả thẻ/kỳ (₫) — trống nếu mỗi MCC có trần riêng',minp('capAll',c.capAll),'w2')}${fld('Doanh số tối thiểu cả thẻ/kỳ để được hoàn (₫) — trống nếu không có',minp('minTotal',c.minTotal),'w2')}
+  ${fld('Ngày sao kê (1–31)',inp('stmtDay',c.stmtDay,'20','inputmode="numeric" required'))}${fld('Ngày đến hạn TT (1–31)',inp('dueDay',c.dueDay,'15','inputmode="numeric" required'))}${fld('Thời gian bút toán (ngày)',inp('postDays',c.postDays??'','2','inputmode="numeric"'))}${fld('Phí hội viên / phí cố định (₫)',minp('memFee',c.memFee))}${fld('Thu mỗi (tháng)',inp('memMonths',c.memMonths||'','1','inputmode="numeric"'))}${fld('Hoàn tối đa chung cả thẻ/kỳ (₫) — trống nếu mỗi MCC có trần riêng',minp('capAll',c.capAll),'w2')}${fld('Doanh số tối thiểu cả thẻ/kỳ để được hoàn (₫) — trống nếu không có',minp('minTotal',c.minTotal),'w2')}${fld('Mục tiêu doanh số theo quý (₫) — VD 100.000.000 để nhận voucher; trống nếu không có',minp('qTarget',c.qTarget),'w2')}${fld('Quà khi đạt mốc quý',inp('qNote',c.qNote||'','VD: Voucher'),'w2')}
   ${fld('Kỳ hoàn tiền',sel('rcMode',[['stmt','Theo kỳ sao kê'],['month','Theo tháng dương lịch (từ ngày 1) — thẻ BIDV']],rcm(c)?'month':'stmt'),'w2')}
   ${fld('Vai trò',sel('role',[['main','Thẻ chính'],['sub','Thẻ phụ (dùng chung hạn mức)']],c.role||'main'))}</div>
   <div class="row clbar"><h4 class="clh" style="margin:0">Danh sách thẻ mới</h4><label class="row" style="gap:8px;flex-wrap:nowrap">Số lượng <input id="clq" type="number" min="1" max="${CLMAX}" value="1" style="width:80px" aria-label="Số lượng thẻ cần tạo"></label></div>
@@ -1115,7 +1123,7 @@ function cloneForm(c){
     const rows=clRows();
     if(!rows.length){toast('Nhập số lượng thẻ');return}
     const bad=rows.findIndex(r=>!r.name);if(bad>=0){toast('Thẻ số '+(bad+1)+' chưa có tên');return}
-    rows.forEach(r=>r.name=cnName(r.name,o.bank));const base={bank:o.bank,type:'',vietqrAcc:(o.vietqrAcc||'').replace(/\s/g,''),limit:num(o.limit),mobLimit:num(o.mobLimit),stmtDay:Math.min(31,Math.max(1,num(o.stmtDay)||1)),dueDay:Math.min(31,Math.max(1,num(o.dueDay)||1)),postDays:num(o.postDays),memFee:num(o.memFee),memMonths:Math.max(1,num(o.memMonths)||1),capAll:num(o.capAll),minTotal:num(o.minTotal),openingDebt:0,role:o.role,rcMonth:o.rcMode==='month',linkedSavingId:''};
+    rows.forEach(r=>r.name=cnName(r.name,o.bank));const base={bank:o.bank,type:'',vietqrAcc:(o.vietqrAcc||'').replace(/\s/g,''),limit:num(o.limit),mobLimit:num(o.mobLimit),stmtDay:Math.min(31,Math.max(1,num(o.stmtDay)||1)),dueDay:Math.min(31,Math.max(1,num(o.dueDay)||1)),postDays:num(o.postDays),memFee:num(o.memFee),memMonths:Math.max(1,num(o.memMonths)||1),capAll:num(o.capAll),minTotal:num(o.minTotal),qTarget:num(o.qTarget),qNote:String(o.qNote||'').trim(),openingDebt:0,role:o.role,rcMonth:o.rcMode==='month',linkedSavingId:''};
     if(c.shared!==undefined)base.shared=c.shared;
     for(const r of rows)await put('cards',{...base,...r,rules:JSON.parse(JSON.stringify(c.rules||[]))});
     closeModal();toast('Đã tạo '+rows.length+' thẻ từ thẻ gốc');
@@ -1500,7 +1508,7 @@ const ACT={
   'sb-all':id=>{document.querySelectorAll('#sb .pbr').forEach(r=>{if(r.hidden)return;const c=r.querySelector('.sbc'),x=V.cards[r.dataset.sb]||{};c.checked=id==='all'?true:id==='miss'?(x.need>0&&x.miss>0):false;if(c.checked)sbFill(r);else if(!r.querySelector('.sba').dataset.man)r.querySelector('.sba').value=''});sbUpd()},
   'pb-all':id=>{document.querySelectorAll('#pb .pbr').forEach(r=>{if(r.hidden)return;const c=r.querySelector('.pbc');if(id==='none')c.checked=false;else if(+r.dataset.st>0){c.checked=true;const m=r.querySelector('.pbm');m.value='st';r.querySelector('.pba').value=fmt(+r.dataset.st)}});pbUpd()},
   ktab:id=>{const f=$('#mf'),k=f&&f.kind;if(!k)return;k.value=id==='spend'?'spend':id==='cashback'?'cashback':(k.value==='payment'||k.value==='points'?k.value:'payment');document.querySelectorAll('#kt button').forEach(b=>b.classList.toggle('on',b.dataset.id===id));k.dispatchEvent(new Event('change',{bubbles:true}))},'tx-edit':id=>txForm(byId('txs',id)),'tx-del':(id,b)=>two(b,()=>del('txs',id)),
-  'tx-clone':id=>{const t={...byId('txs',id)};delete t.id;t.ts=nowLocal();t.backStatus='pending';t.backDate='';txForm(null,t)},
+  'tx-clone':id=>{const t={...byId('txs',id)};delete t.id;delete t.src;delete t.ref;t.ts=nowLocal();if(t.kind==='spend'){t.backStatus='pending';t.backDate=''}txForm(null,t)},
   txtab:id=>{UI.txTab=id;UI.txLim=100;render()},
   backdone:async id=>{await put('txs',{...byId('txs',id),backStatus:'done',backDate:ymd(new Date())});toast('Đã ghi nhận back vào ví')},
   backundo:async id=>{await put('txs',{...byId('txs',id),backStatus:'pending',backDate:''});toast('Đã chuyển về Chưa back')},
@@ -2482,6 +2490,13 @@ async function cnMig(){
     if(best!==c.name||c.type){n++;await put('cards',{...c,name:best,type:''})}}
   await put('settings',{...S(),id:'main',cnMig1:1});
   if(n)toast('Đã gộp tên '+n+' thẻ (bỏ Visa/Master/JCB…)');
+}
+async function qtMig(){
+  if(S().qtMig1)return;
+  const L=D.cards.filter(c=>/bidv/.test(noAccent(String(c.bank||'')).toLowerCase())&&/infinite/.test(noAccent(String((c.type||'')+' '+(c.name||''))).toLowerCase())&&!(+c.qTarget>0));
+  for(const c of L)await put('cards',{...c,qTarget:100000000,qNote:c.qNote||'Voucher'});
+  await put('settings',{...S(),id:'main',qtMig1:1});
+  if(L.length)toast('Đã bật mốc doanh số quý 100.000.000 ₫ cho '+L.length+' thẻ BIDV Infinite');
 }
 async function ulMig(){
   if(S().ulMig1)return;
