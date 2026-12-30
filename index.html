@@ -455,7 +455,7 @@ async function initStore(){
       if(col==='settings'){D.settings=arr.find(x=>x.id==='main')||{}}else D[col]=arr;DV++;
       D.loaded=(D.loaded||0)+1;render();
       try{ijSync()}catch(_){}
-      if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}if(col==='cards'&&!window._l4M){window._l4M=1;setTimeout(()=>{try{l4Mig()}catch(_){}},3500)}if(col==='cards'&&!window._cnM){window._cnM=1;setTimeout(()=>{try{cnMig()}catch(_){}},4500)}if(col==='cards'&&!window._qtM){window._qtM=1;setTimeout(()=>{try{qtMig()}catch(_){}},5500)}if(col==='cards'&&!window._ulM){window._ulM=1;setTimeout(()=>{try{ulMig()}catch(_){}},3500)}
+      if(col==='cards'&&!window._wbM){window._wbM=1;setTimeout(()=>{try{wbMig()}catch(_){}},2500)}if(col==='cards'&&!window._l4M){window._l4M=1;setTimeout(()=>{try{l4Mig()}catch(_){}},3500)}if(col==='cards'&&!window._cnM){window._cnM=1;setTimeout(()=>{try{cnMig()}catch(_){}},4500)}if(col==='cards'&&!window._qtM){window._qtM=1;setTimeout(()=>{try{qtMig()}catch(_){}},5500)}if(col==='cards'&&!window._shM){window._shM=1;setTimeout(()=>{try{shMig()}catch(_){}},6500)}if(col==='cards'&&!window._ulM){window._ulM=1;setTimeout(()=>{try{ulMig()}catch(_){}},3500)}
       if(col==='inbox'&&!window._hcRP){window._hcRP=1;setTimeout(()=>{try{hcReparse()}catch(_){}},2000)}
     },e=>{D.loaded=(D.loaded||0)+1;toast('Lỗi đồng bộ: '+(e.message||e.code||''));render()});
   });
@@ -480,6 +480,19 @@ let V=null;
    đủ khi tổng hoàn đạt trần chung; mục tiêu = số đã cà + số còn phải cà theo MCC đang dùng. */
 /* Dòng doanh số (mã MCC 'DS', 'DS POS', 'POS DS', 'Doanh số'): mọi MCC cà trong kỳ đều cộng vào (VD BIDV JCB Ultimate cà 5812 hay 5814 đều tính) */
 function isDS(r){if(r&&Array.isArray(r.tiers)&&r.tiers.length)return true;return /(^|[^a-z])ds([^a-z]|$)|doanh ?so/.test(noAccent(String(r&&r.code||'')).toLowerCase())}
+/* Hoàn theo mốc doanh số (VD SHB Cashback): tổng doanh số mọi MCC trong kỳ ≥ dsMin thì dòng MCC đổi sang dsPct / trần dsTarget, áp cho CẢ kỳ;
+   othPct = % hoàn cho giao dịch không thuộc MCC nào đã khai báo (không tính vào trần). OTH_EX: MCC SHB loại trừ (xăng, điện nước, viễn thông…) */
+const OTH_EX=new Set(['5172','5541','5542','5983','4812','5271','4814','4816','4899','4900']);
+const hasDs=c=>(c&&c.rules||[]).some(r=>+r.dsMin>0);
+function effR(r,tot){return r&&+r.dsMin>0&&+r.dsPct>0&&tot>=+r.dsMin?{pct:+r.dsPct,target:+r.dsTarget||+r.target||0,up:true}:{pct:+(r&&r.pct)||0,target:+(r&&r.target)||0,up:false}}
+function othPctOf(c,mcc){if(OTH_EX.has(String(mcc||'')))return 0;const r=(c&&c.rules||[]).find(x=>+x.othPct>0);return r?+r.othPct:0}
+/* % hoàn ước tính cho 1 giao dịch đang nhập (chưa lưu) */
+function prePct(c,r,o){if(!c)return 0;if(!r)return othPctOf(c,o.mcc);if(!(+r.dsMin>0))return +r.pct||0;
+  const d=pd(o.ts||nowLocal()),k=ymd(rEnd(c,isNaN(d)?V.ref:d));return effR(r,sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.id!==o.id&&t.status!=='planned'&&ymd(rEnd(c,pd(t.ts)))===k),t=>+t.amount||0)+(+o.amount||0)).pct}
+function dsBar(c,x){
+  return (c.rules||[]).filter(r=>+r.dsMin>0).map(r=>{const sp=dsAll(c,x.rKey),m=+r.dsMin,e=effR(r,sp),rf=sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&V.tx[t.id]&&V.tx[t.id].cycle===x.rKey),t=>V.tx[t.id].refund);
+    return `<div class="mp dsb"><div class="mph"><span>${e.up?'✓ ':''}Doanh số kỳ (mọi MCC)</span><b>${fmt(sp)} / ${fmt(m)}</b></div>${prog(e.up?m:Math.min(sp,m*0.95),m,e.up?'g':sp?'w':'')}<div class="hint" style="font-size:11px;margin-top:2px">Đang áp: MCC ${esc(r.code)} hoàn <b>${pc(e.pct)}</b>, tối đa ${fmt(e.target)} ₫${+r.othPct>0?' · GD khác '+pc(r.othPct):''}<br>Hoàn dự kiến kỳ này: <b class="pos">${fmt(Math.round(rf))} ₫</b>${e.up?'':'<br>Thêm <b>'+fmt(m-sp)+' ₫</b> doanh số để lên '+pc(r.dsPct)+', tối đa '+fmt(+r.dsTarget||+r.target)+' ₫'}</div></div>`}).join('');
+}
 function dsAll(c,key){return sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&V.tx[t.id]&&V.tx[t.id].cycle===key),t=>t.amount)}
 function capProg(c,L){
   const rules=c.rules||[];
@@ -577,7 +590,7 @@ function derive(){
   V={ref,cards:{},tx:{},pay:[],spend:[],instA:[]};
   const used={},totSp={};
   /* Doanh số tối thiểu cả thẻ/kỳ (VD JCB Wellbeing: tổng chi từ 10tr mới được hoàn) */
-  D.txs.forEach(t=>{const c=cm[t.cardId];if(t.kind!=='spend'||!c||!(+c.minTotal>0))return;const k=t.cardId+'|'+ymd(rEnd(c,pd(t.ts)));totSp[k+'|P']=(totSp[k+'|P']||0)+(+t.amount||0);if(t.status!=='planned')totSp[k]=(totSp[k]||0)+(+t.amount||0)});
+  D.txs.forEach(t=>{const c=cm[t.cardId];if(t.kind!=='spend'||!c||!(+c.minTotal>0||hasDs(c)))return;const k=t.cardId+'|'+ymd(rEnd(c,pd(t.ts)));totSp[k+'|P']=(totSp[k+'|P']||0)+(+t.amount||0);if(t.status!=='planned')totSp[k]=(totSp[k]||0)+(+t.amount||0)});
   D.txs.filter(t=>t.kind==='spend').sort((a,b)=>String(a.ts).localeCompare(String(b.ts))).forEach(t=>{
     const c=cm[t.cardId],amt=+t.amount||0,r=c&&(c.rules||[]).find(x=>String(x.code)===String(t.mcc));
     const fp=t.feePct!=null&&t.feePct!==''?+t.feePct:(r?+r.feePct||0:0),ff=t.feeFix!=null&&t.feeFix!==''?+t.feeFix:(r?+r.feeFix||0:0),fee=amt*fp/100+ff;
@@ -585,7 +598,8 @@ function derive(){
     /* Hoàn theo bậc (VD VPB StepUp ≥10tr/≥100tr): doanh số tính trên MỌI giao dịch của thẻ, cà MCC nào cũng cộng */
     const tr=c&&(c.rules||[]).find(x=>Array.isArray(x.tiers)&&x.tiers.length);
     if(tr){const tiers=tr.tiers,k=t.cardId+'|T'+tr.code+'|'+cyc,b=used[k]||0,f=v=>Math.max(0,...tiers.filter(x=>v>=+x.min).map(x=>+x.amt));rf+=Math.max(0,f(b+amt)-f(b));if(t.status!=='planned')used[k]=b+amt}
-    if(r&&!(Array.isArray(r.tiers)&&r.tiers.length)){const raw=amt*(+r.pct||0)/100,cap=+r.target>0?+r.target:Infinity,k=t.cardId+'|'+r.code+'|'+cyc;if(c&&+c.capAll>0){const k2=t.cardId+'|ALL|'+cyc;const rr=Math.max(0,Math.min(raw,cap-(used[k]||0),+c.capAll-(used[k2]||0)));rf+=rr;if(t.status!=='planned')used[k2]=(used[k2]||0)+rr;if(t.status!=='planned')used[k]=(used[k]||0)+rr}else{const rr=Math.max(0,Math.min(raw,cap-(used[k]||0)));rf+=rr;if(t.status!=='planned')used[k]=(used[k]||0)+rr}}
+    if(r&&!(Array.isArray(r.tiers)&&r.tiers.length)){const er=effR(r,totSp[t.cardId+'|'+cyc+(t.status==='planned'?'|P':'')]||0),raw=amt*er.pct/100,cap=er.target>0?er.target:Infinity,k=t.cardId+'|'+r.code+'|'+cyc;if(c&&+c.capAll>0){const k2=t.cardId+'|ALL|'+cyc;const rr=Math.max(0,Math.min(raw,cap-(used[k]||0),+c.capAll-(used[k2]||0)));rf+=rr;if(t.status!=='planned')used[k2]=(used[k2]||0)+rr;if(t.status!=='planned')used[k]=(used[k]||0)+rr}else{const rr=Math.max(0,Math.min(raw,cap-(used[k]||0)));rf+=rr;if(t.status!=='planned')used[k]=(used[k]||0)+rr}}
+    if(!r&&c)rf+=amt*othPctOf(c,t.mcc)/100;
     const minOk=!(c&&+c.minTotal>0)||(totSp[t.cardId+'|'+cyc+(t.status==='planned'?'|P':'')]||0)>=+c.minTotal;
     if(!minOk)rf=0;
     if(t.refundFinal!=null&&t.refundFinal!=='')rf=+t.refundFinal;
@@ -704,7 +718,7 @@ function progress(c,x){
     const L=D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&String(t.mcc)===String(r.code)&&V.tx[t.id]&&V.tx[t.id].cycle===x.rKey);
     const need=+r.need||0,sp=isDS(r)?dsAll(c,x.rKey):sum(L,t=>t.amount),lai=sum(L,t=>(V.tx[t.id].refund||0)-(V.tx[t.id].fee||0)),done=need>0&&sp>=need,pct=need>0?Math.min(100,sp/need*100):0,rest=need-sp;
     if(!need&&!sp)return '';
-    return `<div class="pg"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:6px"><b>MCC: ${esc(r.code)} <span class="mut" style="font-weight:500">(${pc(r.pct)})</span></b><span style="font-size:13px;white-space:nowrap"><b>${fmt(sp)}</b>${need?' <span class="mut">/ '+fmt(need)+' ₫</span>':' ₫'}</span></div>${need?`<div class="bar ${done?'g':sp?'w':''}" style="margin:10px 0"><i style="width:${done?100:Math.min(95,pct)}%"></i></div>`:'<div style="height:10px"></div>'}<div class="row" style="justify-content:space-between;background:var(--surf2);border-radius:10px;padding:7px 10px"><span class="hint">Lãi dự tính (sau phí):</span><b class="${lai>=0?'pos':'neg'}">${fmt(lai)} ₫</b></div>${need?`<div style="margin-top:8px">${done?(sp>need?chip('Vượt mức: '+fmt(sp-need)+' ₫','w'):chip('Đã cà đủ','g')):chip('Còn thiếu '+fmt(rest)+' ₫'+(x.dts<=S().spendDays?' · còn '+x.daysLeft+' ngày':''),x.daysLeft<=3?'b':'a')}</div>`:''}</div>`}).join('');
+    return `<div class="pg"><div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:6px"><b>MCC: ${esc(r.code)} <span class="mut" style="font-weight:500">(${pc(r.pct)})</span></b><span style="font-size:13px;white-space:nowrap"><b>${fmt(sp)}</b>${need?' <span class="mut">/ '+fmt(need)+' ₫</span>':' ₫'}</span></div>${need?`<div class="bar ${done?'g':sp?'w':''}" style="margin:10px 0"><i style="width:${done?100:Math.min(95,pct)}%"></i></div>`:'<div style="height:10px"></div>'}<div class="row" style="justify-content:space-between;background:var(--surf2);border-radius:10px;padding:7px 10px"><span class="hint">Lãi dự tính (sau phí):</span><b class="${lai>=0?'pos':'neg'}">${fmt(lai)} ₫</b></div>${need?`<div style="margin-top:8px">${done?(sp>need?chip('Vượt mức: '+fmt(sp-need)+' ₫','w'):chip('Đã cà đủ','g')):chip('Còn thiếu '+fmt(rest)+' ₫'+(x.dts<=S().spendDays?' · còn '+x.daysLeft+' ngày':''),x.daysLeft<=3?'b':'a')}</div>`:''}</div>`}).join('')+dsBar(c,x);
   return `<div class="hint" style="text-transform:uppercase;letter-spacing:.06em;font-weight:700;margin-bottom:10px">Tiến độ chi tiêu · ${x.rMonth?'kỳ hoàn tiền tháng '+dm(x.rStart)+' – '+dm(x.rEnd):'kỳ sao kê '+dm(x.curSt)}</div>${body?`<div class="pg-grid">${body}</div>`:`<div class="hint">${rules.length?'Chưa có giao dịch theo MCC trong kỳ này.':'Chưa cấu hình MCC — bấm nút MCC để thêm.'}</div>`}`;
 }
 const ib=(a,id,ic,t,cls='')=>`<button type="button" class="ib ${cls}" data-a="${a}" data-id="${esc(id)}" title="${t}" aria-label="${t}">${ico(ic,16)}</button>`;
@@ -722,7 +736,7 @@ function miniProg(c,x){
   const rows=tot+rs.map(r=>{const sp=isDS(r)?dsAll(c,x.rKey):sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&String(t.mcc)===String(r.code)&&V.tx[t.id]&&V.tx[t.id].cycle===x.rKey),t=>t.amount),need=+r.need,done=sp>=need||(+c.capAll>0&&x.spent>=x.need);
     return `<div class="mp"><div class="mph"><span>${done?'✓ ':''}${+c.capAll>0&&r!==rs[0]?'hoặc ':''}MCC ${esc(r.code)}</span><b>${fmt(sp)} / ${fmt(need)}</b></div>${prog(done?need:Math.min(sp,need*0.95),need,done?'g':sp?'w':'')}${!done&&sp>0?`<div class="hint" style="font-size:11px;text-align:right;margin-top:2px">thiếu <b class="neg">${fmt(Math.max(0,need-sp))} ₫</b></div>`:''}</div>`}).join('');
   const ok=x.spent>=x.need&&!(x.totMiss>0);
-  return `<div class="mpw"><div class="hint mpt">Tiến độ chi tiêu · ${x.rMonth?'tháng '+dm(x.rStart)+'–'+dm(x.rEnd):'SK '+dm(x.curSt)}</div>${rows}<div class="hint mpf">${ok?'<span class="pos">Đã cà đủ</span>':'Còn thiếu '+money(x.miss)+(x.dts<=S().spendDays?' · còn '+x.daysLeft+' ngày':'')}</div>${qb}</div>`;
+  return `<div class="mpw"><div class="hint mpt">Tiến độ chi tiêu · ${x.rMonth?'tháng '+dm(x.rStart)+'–'+dm(x.rEnd):'SK '+dm(x.curSt)}</div>${rows}${dsBar(c,x)}<div class="hint mpf">${ok?'<span class="pos">Đã cà đủ</span>':'Còn thiếu '+money(x.miss)+(x.dts<=S().spendDays?' · còn '+x.daysLeft+' ngày':'')}</div>${qb}</div>`;
 }
 function cardRow(c){
   const x=V.cards[c.id],sv=D.savings.find(s=>s.id===c.linkedSavingId),left=(+c.limit||0)-x.debt,cy1=x.closed[0],d1=cy1?diff(V.ref,cy1.due):null,warn=d1!==null&&d1<=S().alertDays;
@@ -807,7 +821,7 @@ function pgGiaoDich(){
 }
 
 /* ===== Quản lý MCC ===== */
-const sigOf=r=>[r.pct,r.target,r.need,r.feePct,r.feeFix,r.cond,r.rfFee||''].map(v=>v==null?'':v).join('|');
+const sigOf=r=>[r.pct,r.target,r.need,r.feePct,r.feeFix,r.cond,r.rfFee||'',r.dsMin||'',r.dsPct||'',r.dsTarget||'',r.othPct||''].map(v=>v==null?'':v).join('|');
 function mccGroups(){
   const g={};
   D.cards.forEach(c=>(c.rules||[]).forEach(r=>{const k=String(r.code||'?');g[k]=g[k]||{};const s=sigOf(r);(g[k][s]=g[k][s]||{rule:r,cards:[]}).cards.push(c)}));
@@ -816,7 +830,7 @@ function mccGroups(){
 function pgMcc(){
   const G=mccGroups();
   return hd('Quản lý MCC','Tổng hợp cấu hình hoàn tiền theo mã MCC của tất cả thẻ',btn('Sửa hoàn tiền hàng loạt','rule-bulk',null,'','sl')+btn('Tạo cấu hình MCC','mcc-new',null,'p','plus'))+
-  (G.length?`<div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))">${G.map((g,gi)=>`<div class="card"><h3><span>${ico('tag',16)} MCC ${esc(g.code)}</span>${chip(sum(g.sigs,s=>s.cards.length)+' thẻ','a')}</h3>${g.sigs.map((s,si)=>{const r=s.rule;return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row">${r.tiers&&r.tiers.length?chip('Hoàn theo bậc: '+r.tiers.map(x=>'≥'+mshort(x.min)+' → '+mshort(x.amt)).join(', '),'g'):chip('Hoàn '+pc(r.pct),'g')}${+r.target?chip('Tối đa '+money(r.target)+'/kỳ'):''}${+r.need?chip('Cần quẹt '+money(r.need),'w'):''}${(+r.feePct||+r.feeFix)?chip('Phí '+pc(r.feePct)+(+r.feeFix?' + '+fmt(r.feeFix):'')):''}${+r.rfFee?chip('Phí hoàn '+pc(r.rfFee),'b'):''}</div>${r.cond?`<div class="hint" style="margin-top:4px">${esc(r.cond)}</div>`:''}<div class="row" style="margin:8px 0">${s.cards.map(c=>chip(cname(c))).join('')}</div>${btn('Sửa nhóm này','mcc-edit',gi+':'+si,'s','edit')}</div>`}).join('')}</div>`).join('')}</div>`:empty('Chưa có cấu hình MCC','Mở nút “MCC” trên từng thẻ, hoặc tạo hàng loạt cho nhiều thẻ.',btn('Tạo cấu hình MCC','mcc-new',null,'p','plus')));
+  (G.length?`<div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr))">${G.map((g,gi)=>`<div class="card"><h3><span>${ico('tag',16)} MCC ${esc(g.code)}</span>${chip(sum(g.sigs,s=>s.cards.length)+' thẻ','a')}</h3>${g.sigs.map((s,si)=>{const r=s.rule;return `<div style="padding:10px 0;border-top:1px solid var(--line)"><div class="row">${r.tiers&&r.tiers.length?chip('Hoàn theo bậc: '+r.tiers.map(x=>'≥'+mshort(x.min)+' → '+mshort(x.amt)).join(', '),'g'):chip('Hoàn '+pc(r.pct),'g')}${+r.target?chip('Tối đa '+money(r.target)+'/kỳ'):''}${+r.need?chip('Cần quẹt '+money(r.need),'w'):''}${(+r.feePct||+r.feeFix)?chip('Phí '+pc(r.feePct)+(+r.feeFix?' + '+fmt(r.feeFix):'')):''}${+r.rfFee?chip('Phí hoàn '+pc(r.rfFee),'b'):''}${+r.dsMin>0?chip('Doanh số kỳ ≥ '+mshort(r.dsMin)+': hoàn '+pc(r.dsPct)+', tối đa '+money(+r.dsTarget||r.target),'g'):''}${+r.othPct>0?chip('GD khác hoàn '+pc(r.othPct)):''}</div>${r.cond?`<div class="hint" style="margin-top:4px">${esc(r.cond)}</div>`:''}<div class="row" style="margin:8px 0">${s.cards.map(c=>chip(cname(c))).join('')}</div>${btn('Sửa nhóm này','mcc-edit',gi+':'+si,'s','edit')}</div>`}).join('')}</div>`).join('')}</div>`:empty('Chưa có cấu hình MCC','Mở nút “MCC” trên từng thẻ, hoặc tạo hàng loạt cho nhiều thẻ.',btn('Tạo cấu hình MCC','mcc-new',null,'p','plus')));
 }
 </script>
 <script>
@@ -991,7 +1005,7 @@ function pgThongBao(){
     ${prog(st==='done'?x.need:Math.min(x.spent,x.need*0.95),x.need,st==='done'?'g':x.spent?'w':'')}
     <div class="tbm ${st==='done'?'ok':urgent?'bad':'wn'}">${st==='done'?'Chúc mừng! Bạn đã đạt chi tiêu mục tiêu.'+(x.over>0?' Vượt mức '+fmt(x.over)+' ₫.':''):'Còn thiếu <b>'+fmt(x.miss)+' ₫</b> để đạt mục tiêu — hạn giao dịch '+dm(x.deadline)+' (còn '+x.daysLeft+' ngày).'}</div>
     ${post?`<div class="hint" style="margin-top:8px;color:var(--bad)">Lưu ý: chỉ còn ${Math.max(0,x.daysLeft)} ngày để giao dịch kịp ${x.rMonth?'kỳ hoàn tiền':'sao kê'} này (do cần thời gian chờ ngân hàng lên bút toán ${post} ngày).</div>`:''}
-    <div class="hint" style="margin-top:10px">Chi tiết MCC cần cà:</div>${x.minTotal>0?`<div class="tbr ${x.totMiss>0?'':'ok'}"><span class="hint">Tổng doanh số thẻ trong kỳ (điều kiện hoàn)</span><b>${x.totMiss>0?'Còn thiếu '+fmt(x.totMiss)+' ₫':'✓ Đã đủ ('+fmt(x.totSpend)+' ₫)'}</b></div>`:''}${rs.map(r=>{const sp=isDS(r)?dsAll(c,x.rKey):sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&String(t.mcc)===String(r.code)&&ymd(rEnd(c,pd(t.ts)))===x.rKey),t=>t.amount),ok=sp>=+r.need||(+c.capAll>0&&x.spent>=x.need);return `<div class="tbr ${ok?'ok':''}"><span class="row" style="flex-wrap:nowrap;gap:8px">${+c.capAll>0&&r!==rs[0]?'<span class="hint">hoặc</span>':''}${chip(esc(r.code),'a')}<span class="hint">${esc(r.cond||'')}</span></span><b>${ok?'✓ Đã đủ ('+fmt(sp)+' ₫)':'Còn thiếu '+fmt(+r.need-sp)+' ₫'}</b></div>`}).join('')}</div>`;
+    <div class="hint" style="margin-top:10px">Chi tiết MCC cần cà:</div>${x.minTotal>0?`<div class="tbr ${x.totMiss>0?'':'ok'}"><span class="hint">Tổng doanh số thẻ trong kỳ (điều kiện hoàn)</span><b>${x.totMiss>0?'Còn thiếu '+fmt(x.totMiss)+' ₫':'✓ Đã đủ ('+fmt(x.totSpend)+' ₫)'}</b></div>`:''}${rs.map(r=>{const sp=isDS(r)?dsAll(c,x.rKey):sum(D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'&&String(t.mcc)===String(r.code)&&ymd(rEnd(c,pd(t.ts)))===x.rKey),t=>t.amount),ok=sp>=+r.need||(+c.capAll>0&&x.spent>=x.need);return `<div class="tbr ${ok?'ok':''}"><span class="row" style="flex-wrap:nowrap;gap:8px">${+c.capAll>0&&r!==rs[0]?'<span class="hint">hoặc</span>':''}${chip(esc(r.code),'a')}<span class="hint">${esc(r.cond||'')}</span></span><b>${ok?'✓ Đã đủ ('+fmt(sp)+' ₫)':'Còn thiếu '+fmt(+r.need-sp)+' ₫'}</b></div>`}).join('')}${dsBar(c,x)}</div>`;
   };
   return hd('Thông báo','Quản lý chu kỳ sao kê thông minh')+(V.nAlert?banners('all'):'')+
   `<div class="tabs" role="tablist">${tabs.map(t=>`<button class="${f===t[0]?'on':''}" data-a="tbf" data-id="${t[0]||'all'}">${t[1]} <span class="mut">${t[2]}</span></button>`).join('')}</div>`+
@@ -1141,17 +1155,17 @@ async function delCard(id){
 /* ===== Cấu hình MCC ===== */
 function ruleRow(r={}){
   const m=(k,v,l,x='')=>`<div class="f"><label>${l}</label><input data-k="${k}" ${x} value="${esc(v)}"></div>`;
-  return `<div class="rr" data-tiers="${esc(JSON.stringify(r.tiers||[]))}">${m('code',r.code??'','Mã MCC','placeholder="5411"')}${m('pct',r.pct?String(r.pct).replace('.',','):'','% hoàn')}${m('target',r.target?fmt(r.target):'','Hoàn tối đa/kỳ','class="mi" inputmode="numeric"')}${m('need',r.need?fmt(r.need):'','Cần quẹt','class="mi" inputmode="numeric"')}${m('feePct',r.feePct?String(r.feePct).replace('.',','):'','% phí quẹt')}${m('feeFix',r.feeFix?fmt(r.feeFix):'','Phí cố định','class="mi" inputmode="numeric"')}${m('rfFee',r.rfFee?String(r.rfFee).replace('.',','):'','% phí trên tiền hoàn')}<div class="f" style="grid-column:1/-1"><label>Điều kiện / ghi chú</label><input data-k="cond" value="${esc(r.cond||'')}"></div><div><button type="button" class="btn s d" data-a="rule-del">Xóa dòng</button></div></div>`;
+  return `<div class="rr" data-tiers="${esc(JSON.stringify(r.tiers||[]))}">${m('code',r.code??'','Mã MCC','placeholder="5411"')}${m('pct',r.pct?String(r.pct).replace('.',','):'','% hoàn')}${m('target',r.target?fmt(r.target):'','Hoàn tối đa/kỳ','class="mi" inputmode="numeric"')}${m('need',r.need?fmt(r.need):'','Cần quẹt','class="mi" inputmode="numeric"')}${m('feePct',r.feePct?String(r.feePct).replace('.',','):'','% phí quẹt')}${m('feeFix',r.feeFix?fmt(r.feeFix):'','Phí cố định','class="mi" inputmode="numeric"')}${m('rfFee',r.rfFee?String(r.rfFee).replace('.',','):'','% phí trên tiền hoàn')}<details style="grid-column:1/-1"${+r.dsMin>0||+r.othPct>0?' open':''}><summary style="cursor:pointer;padding:6px 0">Hoàn theo mốc doanh số (nếu có)</summary><div class="hint" style="margin:4px 0 8px">Khi tổng doanh số mọi MCC trong kỳ đạt mốc, cả kỳ đổi sang mức hoàn dưới đây.</div><div style="display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr))">${m('dsMin',r.dsMin?fmt(r.dsMin):'','Doanh số kỳ từ','class="mi" inputmode="numeric" placeholder="50.000.000"')}${m('dsPct',r.dsPct?String(r.dsPct).replace('.',','):'','% hoàn khi đạt mốc')}${m('dsTarget',r.dsTarget?fmt(r.dsTarget):'','Tối đa/kỳ khi đạt mốc','class="mi" inputmode="numeric"')}${m('othPct',r.othPct?String(r.othPct).replace('.',','):'','% hoàn giao dịch khác')}</div></details><div class="f" style="grid-column:1/-1"><label>Điều kiện / ghi chú</label><input data-k="cond" value="${esc(r.cond||'')}"></div><div><button type="button" class="btn s d" data-a="rule-del">Xóa dòng</button></div></div>`;
 }
 function collectRules(root){
-  return [...root.querySelectorAll('.rr')].map(r=>{const g=k=>r.querySelector('[data-k="'+k+'"]').value;const o={code:g('code').trim(),cond:g('cond').trim(),pct:pnum(g('pct')),target:num(g('target')),need:num(g('need')),feePct:pnum(g('feePct')),feeFix:num(g('feeFix')),rfFee:pnum(g('rfFee'))};try{const tz=JSON.parse(r.dataset.tiers||'[]');if(tz.length)o.tiers=tz}catch(e){}if(!o.need&&o.pct>0&&o.target>0)o.need=Math.round(o.target/o.pct*100);return o}).filter(r=>r.code);
+  return [...root.querySelectorAll('.rr')].map(r=>{const g=k=>r.querySelector('[data-k="'+k+'"]').value;const o={code:g('code').trim(),cond:g('cond').trim(),pct:pnum(g('pct')),target:num(g('target')),need:num(g('need')),feePct:pnum(g('feePct')),feeFix:num(g('feeFix')),rfFee:pnum(g('rfFee'))};if(num(g('dsMin'))>0&&pnum(g('dsPct'))>0)Object.assign(o,{dsMin:num(g('dsMin')),dsPct:pnum(g('dsPct')),dsTarget:num(g('dsTarget'))});if(pnum(g('othPct'))>0)o.othPct=pnum(g('othPct'));try{const tz=JSON.parse(r.dataset.tiers||'[]');if(tz.length)o.tiers=tz}catch(e){}if(!o.need&&o.pct>0&&o.target>0)o.need=Math.round(o.target/o.pct*100);return o}).filter(r=>r.code);
 }
 function cardRules(c){
   openModal('Cấu hình MCC · '+(c.bank+' '+(c.name||'')),`<p class="hint" style="margin:0 0 10px">“Cần quẹt” để trống sẽ tự tính = Hoàn tối đa ÷ % hoàn. Giao dịch chỉ được hoàn khi chọn đúng mã MCC đã khai báo.</p><div id="rr">${(c.rules||[]).map(ruleRow).join('')||ruleRow()}</div><button type="button" class="btn s" data-a="rule-add">${ico('plus',14)} Thêm MCC</button>`,
   {wide:1,onSubmit:async()=>{const rules=collectRules($('#rr'));await put('cards',{...c,rules});closeModal();toast('Đã lưu cấu hình MCC')}});
 }
 /* ===== Sửa hoàn tiền hàng loạt: lọc theo ngân hàng / MCC, chỉ đổi các ô được nhập ===== */
-const RBF=[['pct','% hoàn','dec'],['target','Hoàn tối đa/kỳ (₫)','m'],['need','Cần quẹt (₫)','m'],['feePct','% phí quẹt','dec'],['feeFix','Phí cố định (₫)','m'],['rfFee','% phí trên tiền hoàn','dec']];
+const RBF=[['pct','% hoàn','dec'],['target','Hoàn tối đa/kỳ (₫)','m'],['need','Cần quẹt (₫)','m'],['feePct','% phí quẹt','dec'],['feeFix','Phí cố định (₫)','m'],['rfFee','% phí trên tiền hoàn','dec'],['dsMin','Mốc doanh số kỳ (₫)','m'],['dsPct','% hoàn khi đạt mốc','dec'],['dsTarget','Tối đa/kỳ khi đạt mốc (₫)','m'],['othPct','% hoàn giao dịch khác','dec']];
 function rbItems(){
   const b=($('#rbBank')||{}).value||'',m=($('#rbMcc')||{}).value||'',q=nz(($('#rbQ')||{}).value||''),L=[];
   D.cards.forEach(c=>{if(b&&c.bank!==b)return;if(q&&!nz([c.bank,c.name,c.owner,c.last4].join(' ')).includes(q))return;(c.rules||[]).forEach((r,i)=>{if(m&&String(r.code)!==m)return;L.push({c,r,i})})});
@@ -1213,7 +1227,7 @@ function mccBulk(pre){
 }
 
 /* ===== Giao dịch ===== */
-function mccOpts(c,sel){const L=(c?.rules||[]);return '<option value="">— Khác / không MCC —</option>'+L.map(r=>`<option value="${esc(r.code)}"${String(r.code)===String(sel)?' selected':''}>${esc(r.code)}${r.pct?' · hoàn '+pc(r.pct):''}</option>`).join('')}
+function mccOpts(c,sel){const L=(c?.rules||[]);return '<option value="">— Khác / không MCC —</option>'+L.map(r=>`<option value="${esc(r.code)}"${String(r.code)===String(sel)?' selected':''}>${esc(r.code)}${r.pct?' · hoàn '+pc(r.pct)+(+r.dsMin>0?'–'+pc(r.dsPct):''):''}</option>`).join('')}
 function txForm(t0,pre){
   const t=t0||pre||{},isNew=!t0||!t0.id,cid=t.cardId||D.cards[0]?.id||'',c=D.cards.find(x=>x.id===cid),kind=t.kind||'spend';
   if(!D.cards.length){toast('Hãy thêm thẻ trước');return}
@@ -1237,12 +1251,12 @@ function txForm(t0,pre){
     if(o.kind==='spend'){Object.assign(n,{mcc:o.mcc,desc:o.desc.trim(),status:o.status,real:o.real,feePct:o.feePct.trim()===''?'':pnum(o.feePct),feeFix:o.feeFix.trim()===''?'':num(o.feeFix),backStatus:o.backStatus,backAmount:o.backAmount.trim()===''?'':num(o.backAmount),backDate:o.backDate||(o.backStatus==='done'?o.ts.slice(0,10):''),refundFinal:o.refundFinal.trim()===''?'':num(o.refundFinal)})}
     await put('txs',n);closeModal();toast('Đã lưu giao dịch');
   }});
-  paySug($("#mf"));updPrev();
+  if(!isNew)$('#mf').dataset.txid=t0.id;paySug($("#mf"));updPrev();
 }
 function updPrev(){
   const f=$('#mf'),p=$('#txprev');if(!f||!p||!f.querySelector('[name=mcc]'))return;
   const o=readForm(f),c=D.cards.find(x=>x.id===o.cardId),r=c&&(c.rules||[]).find(x=>String(x.code)===String(o.mcc)),a=num(o.amount);
-  const fp=o.feePct.trim()===''?(r?+r.feePct||0:0):pnum(o.feePct),ff=o.feeFix.trim()===''?(r?+r.feeFix||0:0):num(o.feeFix),fee=a*fp/100+ff,rf=r?a*(+r.pct||0)/100:0;
+  const fp=o.feePct.trim()===''?(r?+r.feePct||0:0):pnum(o.feePct),ff=o.feeFix.trim()===''?(r?+r.feeFix||0:0):num(o.feeFix),fee=a*fp/100+ff,rf=a*prePct(c,r,{mcc:o.mcc,ts:o.ts,amount:a,id:f.dataset.txid})/100;
   p.innerHTML=a?`Phí ≈ <b>${money(fee)}</b> · Back ≈ <b>${money(a-fee)}</b> · Hoàn (chưa tính trần) ≈ <b class="pos">${money(rf)}</b>`:'';
 }
 function paySug(f){
@@ -1285,7 +1299,7 @@ function cardDetail(c){
   const x=V.cards[c.id],L=D.txs.filter(t=>t.cardId===c.id&&t.kind==='spend'&&t.status!=='planned'),rf=sum(L,t=>V.tx[t.id]?.refund),fee=sum(L,t=>V.tx[t.id]?.fee),sv=D.savings.find(s=>s.id===c.linkedSavingId);
   const rec=D.txs.filter(t=>t.cardId===c.id).sort((a,b)=>String(b.ts).localeCompare(String(a.ts))).slice(0,10);
   openModal('Chi tiết · '+(c.bank+' '+(c.name||'')),`<div class="kv"><span>Chủ thẻ</span><span>${esc(c.owner||'—')}</span><span>4 số cuối</span><span>${esc(c.last4||'—')}</span><span>Hết hạn</span><span>${esc(c.expiry||'—')}</span><span>Thiết bị</span><span>${esc(c.device||'—')}</span><span>Hạn mức / Huy động</span><span>${money(c.limit)} / ${money(c.mobLimit)}</span><span>Hình thức</span><span>${sv?'Chấp sổ '+esc(sv.bank)+' '+money(sv.principal):'Tín chấp'}</span><span>Ngày sao kê / đến hạn</span><span>${c.stmtDay} / ${c.dueDay} (bút toán ${+c.postDays||0} ngày)</span><span>Phí hội viên</span><span>${+c.memFee?money(c.memFee)+' / '+(+c.memMonths||1)+' tháng ('+money(memM(c))+'/tháng)':'—'}</span><span>Kỳ hoàn tiền</span><span>${x.rMonth?'Theo tháng dương lịch (hết '+dmy(x.rEnd)+')':'Theo kỳ sao kê'}</span><span>Sao kê tiếp theo</span><span>${dmy(x.curSt)} · hạn ${dmy(x.curDue)}</span><span>Dư nợ</span><span><b>${money(x.debt)}</b> (trước ${mshort(x.kyTruoc)} · này ${mshort(x.kyNay)})</span><span>Tổng hoàn / phí</span><span><b class="pos">${money(rf)}</b> / ${money(fee)}</span></div>
-  <h3 style="margin:16px 0 6px">Cấu hình MCC</h3>${(c.rules||[]).length?`<div class="row">${c.rules.map(r=>chip(esc(r.code)+' · '+pc(r.pct)+(r.target?' · tối đa '+mshort(r.target):'')+(r.need?' · cần '+mshort(r.need):''),'a')).join('')}</div>`:'<p class="mut">Chưa cấu hình.</p>'}
+  <h3 style="margin:16px 0 6px">Cấu hình MCC</h3>${(c.rules||[]).length?`<div class="row">${c.rules.map(r=>chip(esc(r.code)+' · '+pc(r.pct)+(r.target?' · tối đa '+mshort(r.target):'')+(r.need?' · cần '+mshort(r.need):'')+(+r.dsMin>0?' · doanh số ≥'+mshort(r.dsMin)+': '+pc(r.dsPct)+', tối đa '+mshort(+r.dsTarget||r.target):'')+(+r.othPct>0?' · GD khác '+pc(r.othPct):''),'a')).join('')}</div>`:'<p class="mut">Chưa cấu hình.</p>'}
   <h3 style="margin:16px 0 6px">10 giao dịch gần nhất</h3>${rec.length?`<div class="tw"><table><tbody>${rec.map(t=>`<tr><td>${dtShow(t.ts)}</td><td>${{spend:'Chi',payment:'Thanh toán',cashback:'Hoàn tiền',points:'Điểm'}[t.kind]}${t.mcc?' · '+esc(t.mcc):''}</td><td>${esc(t.desc||t.note||'')}</td><td class="n">${fmt(t.amount)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="mut">Chưa có giao dịch.</p>'}`,{noFoot:1,wide:1});
   $('#mf').insertAdjacentHTML('beforeend',`<div class="mf"><button type="button" class="btn p" data-a="mclose">Đóng</button></div>`);
 }
@@ -1594,7 +1608,7 @@ function botCards(){
   return D.cards.map(c=>{const x=V.cards[c.id];if(!x)return null;
     const unpaid=x.closed.map(cy=>({ngaySaoKe:ymd(cy.stmt),hanThanhToan:ymd(cy.due),soNgayDenHan:diff(V.ref,cy.due),conNo:cy.out}));
     const st=x.need>0?(x.spent>=x.need?'đã chi tiêu đủ':x.spent>0?'chi tiêu thiếu':'chưa chi tiêu'):'không có mục tiêu chi tiêu';
-    return{id:c.id,ngan_hang:c.bank,ten_the:c.name,bon_so_cuoi:c.last4,chu_the:c.owner,loai_the:c.role==='sub'?'thẻ phụ':'thẻ chính',han_muc:+c.limit||0,tong_du_no:x.debt,du_no_ky_truoc_chua_tra:x.kyTruoc,ky_chua_tra:unpaid,phat_sinh_ky_nay:x.kyNay,sao_ke_tiep_theo:ymd(x.curSt),han_tt_ky_nay:ymd(x.curDue),muc_tieu_chi_tieu:x.need,da_chi_tieu:x.spent,con_thieu:x.miss,trang_thai_chi_tieu:st,ky_hoan_tien:x.rMonth?'theo tháng':'theo kỳ sao kê',het_ky_hoan_tien:ymd(x.rEnd),han_giao_dich:ymd(x.deadline),so_ngay_con_lai:x.daysLeft,mcc:(c.rules||[]).map(r=>({ma:r.code,hoan_pct:r.pct,hoan_toi_da:r.target,can_quet:r.need,phi_pct:r.feePct}))}}).filter(Boolean);
+    return{id:c.id,ngan_hang:c.bank,ten_the:c.name,bon_so_cuoi:c.last4,chu_the:c.owner,loai_the:c.role==='sub'?'thẻ phụ':'thẻ chính',han_muc:+c.limit||0,tong_du_no:x.debt,du_no_ky_truoc_chua_tra:x.kyTruoc,ky_chua_tra:unpaid,phat_sinh_ky_nay:x.kyNay,sao_ke_tiep_theo:ymd(x.curSt),han_tt_ky_nay:ymd(x.curDue),muc_tieu_chi_tieu:x.need,da_chi_tieu:x.spent,con_thieu:x.miss,trang_thai_chi_tieu:st,ky_hoan_tien:x.rMonth?'theo tháng':'theo kỳ sao kê',het_ky_hoan_tien:ymd(x.rEnd),han_giao_dich:ymd(x.deadline),so_ngay_con_lai:x.daysLeft,mcc:(c.rules||[]).map(r=>({ma:r.code,hoan_pct:r.pct,hoan_toi_da:r.target,can_quet:r.need,phi_pct:r.feePct,moc_doanh_so_ky:r.dsMin,hoan_pct_khi_dat_moc:r.dsPct,hoan_toi_da_khi_dat_moc:r.dsTarget,hoan_pct_gd_khac:r.othPct}))}}).filter(Boolean);
 }
 const BOT_TOOLS=[
  {name:'get_cards',description:'Danh sách TẤT CẢ thẻ kèm dư nợ, các kỳ sao kê chưa thanh toán (ky_chua_tra: ngày sao kê, hạn thanh toán, số nợ còn lại, số ngày đến hạn), hạn mức, mục tiêu chi tiêu kỳ hoàn tiền (muc_tieu_chi_tieu/da_chi_tieu/con_thieu/trang_thai_chi_tieu), cấu hình MCC. Lọc bằng filter (tên ngân hàng/tên thẻ/chủ thẻ/4 số cuối, không dấu cũng được); bỏ trống để lấy hết.',
@@ -1936,7 +1950,7 @@ function vShow(){
   const R=vParse(txt);VO.R=R;
   const c=R.card,opts=(R.cands&&R.cands.length?R.cands:D.cards.slice().sort((a,b)=>String(a.bank).localeCompare(String(b.bank),'vi')));
   const r=c&&(c.rules||[]).find(x=>String(x.code)===String(R.mcc));
-  const fp=R.feePct!=null?R.feePct:(r?+r.feePct||0:0),ff=R.feeFix!=null?R.feeFix:(r?+r.feeFix||0:0),a=R.amount||0,fee=a*fp/100+ff,rf=r?a*(+r.pct||0)/100:0;
+  const fp=R.feePct!=null?R.feePct:(r?+r.feePct||0:0),ff=R.feeFix!=null?R.feeFix:(r?+r.feeFix||0:0),a=R.amount||0,fee=a*fp/100+ff,rf=a*prePct(c,r,{mcc:R.mcc,ts:R.ts,amount:a})/100;
   box.innerHTML=`<div class="vres"><div class="fg">
   <div class="f w2"><label>Thẻ ${c?'<span class="ok">✓ nhận diện được</span>':R.cands&&R.cands.length>1?'<span class="er">— có '+R.cands.length+' thẻ khớp, chọn 1</span>':'<span class="er">— chưa xác định</span>'}</label><select id="vcard">${c?'':'<option value="">⚠ Chọn thẻ…</option>'}${opts.map(x=>`<option value="${x.id}"${c&&x.id===c.id?' selected':''}>${cname(x)}${x.owner?' — '+esc(x.owner):''}</option>`).join('')}</select></div>
   <div class="f"><label>Số tiền ${a?'':'<span class="er">— chưa nghe rõ</span>'}</label><input class="mi" id="vamt" inputmode="numeric" value="${a?fmt(a):''}"></div>
@@ -2490,6 +2504,15 @@ async function cnMig(){
     if(best!==c.name||c.type){n++;await put('cards',{...c,name:best,type:''})}}
   await put('settings',{...S(),id:'main',cnMig1:1});
   if(n)toast('Đã gộp tên '+n+' thẻ (bỏ Visa/Master/JCB…)');
+}
+/* 30/12/2026: SHB Cashback nhóm Giáo dục — doanh số kỳ <50tr hoàn 5% (tối đa 500k), ≥50tr hoàn 10% (tối đa 1tr), GD khác 0,3% */
+async function shMig(){
+  if(S().shMig1)return;
+  const ED=/^(8299|8220|8241|8244|8211|8249)$/,L=D.cards.filter(c=>/shb/.test(noAccent(String(c.bank||'')).toLowerCase())&&/cash ?back/.test(noAccent(String((c.type||'')+' '+(c.name||''))).toLowerCase())&&(c.rules||[]).some(r=>ED.test(String(r.code))));
+  if(!L.length)return;
+  for(const c of L)await put('cards',{...c,rules:c.rules.map(r=>ED.test(String(r.code))?{...r,pct:5,target:500000,need:10000000,dsMin:50000000,dsPct:10,dsTarget:1000000,othPct:0.3}:r)});
+  await put('settings',{...S(),id:'main',shMig1:1});
+  toast('Đã áp chính sách hoàn theo doanh số cho '+L.length+' thẻ SHB Cashback');
 }
 async function qtMig(){
   if(S().qtMig1)return;
