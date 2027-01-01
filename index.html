@@ -2424,6 +2424,8 @@ function hcFix(it){
   if(n.kind!=='payment'&&n.kind!=='stmt'&&(HC_NOTICE.test(sj)||HC_NOTICE_Z.test(sz)||!(HC_TXS.test(sj)||HC_TXS_Z.test(sz)))){n.kind='other';n.amount=0;n.status='info';n.reviewed=true;delete n.review}
   return n;
 }
+/* GD khôi phục: có thể đã nhập tay bù vào ngày khác → không nằm trong “Ghi tất cả”, phải duyệt từng cái */
+const hcBack=it=>/^Trước đây app bỏ nhầm/.test(it.note||'');
 let HC_BACK=0;
 async function hcHeal(){
   HC_BACK=0;
@@ -2431,7 +2433,7 @@ async function hcHeal(){
   for(const it of D.inbox.filter(x=>x.src==='android'&&hcRv(x)&&x.raw&&!HC_MONEY.test(x.raw)))await put('inbox',{...it,reviewed:true});
   /* thư từng bị bỏ nhầm vì “trùng thư khác” → đưa lại hàng chờ 1 lần */
   for(const it of D.inbox.filter(x=>x.status==='skip'&&x.src==='email'&&x.dupOf&&!x.txId&&/Trùng thư khác/.test(x.note||''))){const o=D.inbox.find(x=>x.id===it.dupOf);if(!o||!hcTwoMail(o,it)||hcSame(it))continue;
-    const n={...it,status:'pending',pv:6,note:'Trước đây app bỏ nhầm vì tưởng trùng'};delete n.dupOf;await put('inbox',n);HC_BACK++}
+    const n={...it,status:'pending',pv:6,note:'Trước đây app bỏ nhầm vì tưởng trùng — kiểm tra đã nhập tay chưa rồi bấm Ghi'};delete n.dupOf;await put('inbox',n);HC_BACK++}
   const by={};D.txs.forEach(t=>{if(t.src)by[t.src]=t});
   for(const it of D.inbox.filter(x=>x.status==='pending'&&by[x.id])){const t=by[it.id];await put('inbox',{...it,cardId:t.cardId,cardSet:true,status:'done',txId:t.id,doneAt:it.doneAt||new Date().toISOString()})}
 }
@@ -2941,7 +2943,7 @@ function pgHangCho(){
   UI._hcP=P;const srt=a=>a.slice().sort((x,y)=>String(y.ts||y.recv).localeCompare(String(x.ts||x.recv)));
   const T=[['pending','Chờ duyệt',P.length],['info','Sao kê & khác',I.length],['done','Đã ghi',Dn.length],['skip','Đã bỏ qua',Sk.length]];
   const last=S().gmLast?dtShow(hcLocal(S().gmLast)):'chưa lấy lần nào';
-  const hcReady=it=>{const c=hcCard(it).cardId;return c&&+it.amount>0&&!hcDup(it,c)&&!hcVoid(it)},ready=P.filter(hcReady).length;
+  const hcReady=it=>{const c=hcCard(it).cardId;return c&&+it.amount>0&&!hcDup(it,c)&&!hcVoid(it)&&!hcBack(it)},ready=P.filter(hcReady).length;
   const RV=D.inbox.filter(hcRv),NC=P.filter(x=>HC_TX(x.kind)&&!hcCard(x).cardId),stale=!S().gmLast||Date.now()-new Date(S().gmLast)>864e5;
   let warn='';
   if(stale)warn+=`<div class="tbm wn">⚠ Đã hơn 1 ngày app chưa đọc Gmail. Giao dịch mới chỉ vào app khi app được mở và lấy thư. ${btn('Lấy ngay','hc-sync',null,'s','repeat')}</div>`;
@@ -2978,7 +2980,7 @@ Object.assign(ACT,{
   'hc-tab':id=>{UI.hcTab=id;UI.hcLim=20;render()},
   'hc-more':()=>{UI.hcLim=(UI.hcLim||20)+20;render()},
   'hc-ok':async id=>{if(await hcApprove(id))toast('Đã ghi vào sổ giao dịch')},
-  'hc-okall':async()=>{let n=0;const bt='b'+Date.now();for(const it of D.inbox.filter(x=>x.status==='pending')){const c=hcCard(it).cardId;if(c&&hcDup(it,c))continue;if(hcVoid(it))continue;if(await hcApprove(it.id,true,bt))n++}toast('Đã ghi '+n+' giao dịch (bỏ qua giao dịch nghi trùng)')},
+  'hc-okall':async()=>{let n=0;const bt='b'+Date.now();for(const it of D.inbox.filter(x=>x.status==='pending')){const c=hcCard(it).cardId;if(c&&hcDup(it,c))continue;if(hcVoid(it)||hcBack(it))continue;if(await hcApprove(it.id,true,bt))n++}toast('Đã ghi '+n+' giao dịch (bỏ qua giao dịch nghi trùng)')},
   'hc-skip':async id=>{const it=D.inbox.find(x=>x.id===id);if(it)await put('inbox',{...it,status:'skip'})},
   'hc-undo':(id,b)=>{const L=hcLastBatch();if(L.length<2)return;two(b,async()=>{const n=await hcUndo(L);toast('Đã xoá '+n+' giao dịch khỏi sổ, '+L.length+' thông báo quay lại tab Chờ duyệt')})},
   'hc-skipall':(id,b)=>{const L=(UI._hcP||[]).slice();if(!L.length)return;two(b,async()=>{for(const it of L)await put('inbox',{...it,status:'skip'});toast('Đã chuyển '+L.length+' GD sang tab “Đã bỏ qua” (khôi phục được)')})},
@@ -3160,7 +3162,7 @@ route();
   hcDup=function(it,cid){
     if(dupV!==ver||!dupM){dupM=new Map();D.txs.forEach(t=>{const k=t.cardId+'|'+(+t.amount);if(!dupM.has(k))dupM.set(k,[]);dupM.get(k).push(t)});dupV=ver}
     const d=String(it.ts||'').slice(0,10);
-    return (dupM.get(cid+'|'+(+it.amount))||[]).find(t=>t.src!==it.id&&((it.appr&&t.ref===it.appr)||String(t.ts).slice(0,10)===d));
+    return (dupM.get(cid+'|'+(+it.amount))||[]).find(t=>t.src!==it.id&&((it.appr&&t.ref===it.appr)||(String(t.ts).slice(0,10)===d&&!(t.src&&it.src==='email'&&(y=>y&&hcTwoMail(y,it))(D.inbox.find(x=>x.id===t.src))))));
   };
   /* giữ con trỏ ở ô đang nhập trong Hàng chờ khi trang vẽ lại */
   const dr0=draw;draw=function(){
