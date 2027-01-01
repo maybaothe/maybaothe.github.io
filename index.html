@@ -2348,14 +2348,20 @@ function hcMcc(it,cid){
 }
 function hcDup(it,cid){
   const d=String(it.ts||'').slice(0,10);
-  return D.txs.find(t=>t.src!==it.id&&t.cardId===cid&&((it.appr&&t.ref===it.appr&&+t.amount===+it.amount)||(+t.amount===+it.amount&&String(t.ts).slice(0,10)===d)));
+  return D.txs.find(t=>t.src!==it.id&&t.cardId===cid&&((it.appr&&t.ref===it.appr&&+t.amount===+it.amount)||(+t.amount===+it.amount&&String(t.ts).slice(0,10)===d&&!(t.src&&it.src==='email'&&(y=>y&&hcTwoMail(y,it))(D.inbox.find(x=>x.id===t.src))))));
+}
+/* 01/01/2027: hai EMAIL cùng điểm bán, cùng số tiền nhưng giờ giao dịch khác phút = HAI giao dịch thật (VD Cake cà 501.000 lúc 22:06 và 22:07).
+   Bản sao chuyển tiếp của cùng một thư luôn ghi đúng cùng phút. */
+function hcTwoMail(a,b){
+  const mz=v=>ntfNz(String(v||'')).replace(/[^a-z0-9]/g,'');
+  return a.src==='email'&&b.src==='email'&&!!a.merchant&&!!b.merchant&&mz(a.merchant)===mz(b.merchant)&&String(a.ts||'').length>=16&&String(b.ts||'').length>=16&&String(a.ts).slice(0,16)!==String(b.ts).slice(0,16);
 }
 /* Chặn trùng trong hàng chờ: cùng số tiền, cùng ngân hàng, cùng 4 số cuối (hoặc thiếu), lệch ≤ 2 phút (giữa thông báo app và email: ≤ 24 giờ) → coi là một giao dịch */
 function hcSame(it){
   if(!HC_TX(it.kind)||!(+it.amount>0)||String(it.ts||'').length<16)return null;
   const t0=new Date(String(it.ts).slice(0,16)).getTime();if(!isFinite(t0))return null;
   const mz=v=>ntfNz(String(v||'')).replace(/[^a-z0-9]/g,'');
-  return D.inbox.find(x=>x.id!==it.id&&x.msgId!==it.msgId&&!(((x.src==='android')===(it.src==='android'))&&((x.appr&&it.appr&&x.appr!==it.appr)||(x.merchant&&it.merchant&&mz(x.merchant)!==mz(it.merchant))))&&x.status!=='ignored'&&x.status!=='skip'&&HC_TX(x.kind)&&+x.amount===+it.amount&&(!x.bank||!it.bank||x.bank===it.bank)&&(!x.last4||!it.last4||x.last4===it.last4)&&String(x.ts||'').length>=16&&Math.abs(new Date(String(x.ts).slice(0,16)).getTime()-t0)<=((x.src==='android')!==(it.src==='android')?86400000:120000))||null;
+  return D.inbox.find(x=>x.id!==it.id&&x.msgId!==it.msgId&&!hcTwoMail(x,it)&&!(((x.src==='android')===(it.src==='android'))&&((x.appr&&it.appr&&x.appr!==it.appr)||(x.merchant&&it.merchant&&mz(x.merchant)!==mz(it.merchant))))&&x.status!=='ignored'&&x.status!=='skip'&&HC_TX(x.kind)&&+x.amount===+it.amount&&(!x.bank||!it.bank||x.bank===it.bank)&&(!x.last4||!it.last4||x.last4===it.last4)&&String(x.ts||'').length>=16&&Math.abs(new Date(String(x.ts).slice(0,16)).getTime()-t0)<=((x.src==='android')!==(it.src==='android')?86400000:120000))||null;
 }
 /* Tạo bản ghi hàng chờ từ một email */
 /* Một số ngân hàng (VD VIB Max) gửi phần "chữ thường" của email là nguyên mã HTML → đổi sang chữ trước khi đọc */
@@ -2368,6 +2374,8 @@ function hcHtml2Text(t){
 /* Thư lấy qua cầu nối Gmail (Apps Script) có dấu * in đậm: “Giá trị: *16,700,000 VND*” → bỏ dấu * đơn để bộ đọc nhận số;
    giữ “*0542” (số thẻ che) và đổi “***” thành “xxx”. Kiểm tra trên 230 thư thật: 57 thư hỏng đọc lại đúng, 56 thư đang đúng không đổi. */
 const hcDeBold=s=>String(s||'').replace(/\*{2,}/g,m=>'x'.repeat(m.length)).replace(/\*(?!\d{4}(?!\d))/g,'');
+/* thông báo app không có số tiền dạng 1.000 / 1,000 (quảng cáo, mở khoá thẻ) → không cảnh báo “chưa đọc được số tiền” */
+const HC_MONEY=/\d{1,3}(?:[.,]\d{3})+(?!\d)/;
 function hcFromMail(msg){
   msg={...msg,plaintextBody:hcDeBold(msg.plaintextBody),snippet:hcDeBold(msg.snippet)};
   let subj=String(msg.subject||'');const body=hcHtml2Text(msg.plaintextBody||msg.snippet||'').slice(0,5000);
@@ -2386,7 +2394,7 @@ function hcFromMail(msg){
     const p=ntfParse(nt,meta);if(!p.ts)p.ts=meta.date;
     const it={id:'g_'+msg.id,msgId:msg.id,threadId:msg.threadId||'',recv:msg.date||'',src:'android',owner:'',from:j.device||'',subject:subj.slice(0,200),...p,status:HC_TX(p.kind)?'pending':'info'};
     if(/xac thuc|xac nhan giao dich|can xac thuc|yeu cau xac thuc/.test(ntfNz(nt))&&!/thanh cong/.test(ntfNz(nt))){it.kind='other';it.status='info';it.review=false;it.note='Yêu cầu xác thực giao dịch — chưa phải giao dịch hoàn tất (giao dịch sẽ có thông báo/email riêng)';return it}
-    if(HC_TX(it.kind)&&!(+it.amount>0)){it.review=true;it.status='info'}
+    if(HC_TX(it.kind)&&!(+it.amount>0)){it.review=HC_MONEY.test(nt);it.status='info'}
     return it;
   }
   const mb=subj.match(/^\s*\[MBT\]\s*([^|\n]*)/i);
@@ -2407,8 +2415,8 @@ function hcFromMail(msg){
 }
 /* Sửa hàng chờ: mục đã có giao dịch trong sổ (src = id) mà vẫn “chờ duyệt” → chuyển về “Đã ghi” */
 /* Lọc thư thông báo chung (lịch nghỉ, nhóm, mở khoá, ưu đãi…) và đọc đúng thư thanh toán dư nợ */
-const HC_NOTICE=/lịch nghỉ|nghỉ lễ|nghỉ tết|tham gia nhóm|mở kho[aá]|kho[aá] thẻ|ưu đãi|khuyến mãi|giới thiệu|cảnh báo|chương trình|khảo sát|chúc mừng|thay đổi (biểu phí|điều khoản)|nâng cấp|bảo trì/i,HC_TXS=/giao dịch|thanh toán|hoàn tiền|sao kê|biến động|transaction|statement|payment|alert/i,
-  HC_NOTICE_Z=/lich nghi|nghi le|nghi tet|tham gia nhom|mo khoa|khoa the|uu dai|khuyen mai|gioi thieu|canh bao|chuong trinh|khao sat|chuc mung|thay doi (bieu phi|dieu khoan)|nang cap|bao tri/,HC_TXS_Z=/giao dich|thanh toan|hoan tien|sao ke|bien dong|balance change|transaction|statement|payment|alert/;
+const HC_NOTICE=/lịch nghỉ|nghỉ lễ|nghỉ tết|tham gia nhóm|mở kho[aá]|kho[aá] thẻ|ưu đãi|khuyến mãi|giới thiệu|cảnh báo|chương trình|khảo sát|chúc mừng|thay đổi (biểu phí|điều khoản|trạng thái)|nâng cấp|bảo trì/i,HC_TXS=/giao dịch|thanh toán|hoàn tiền|sao kê|biến động|transaction|statement|payment|alert/i,
+  HC_NOTICE_Z=/lich nghi|nghi le|nghi tet|tham gia nhom|mo khoa|khoa the|uu dai|khuyen mai|gioi thieu|canh bao|chuong trinh|khao sat|chuc mung|thay doi (bieu phi|dieu khoan|trang thai)|nang cap|bao tri/,HC_TXS_Z=/giao dich|thanh toan|hoan tien|sao ke|bien dong|balance change|transaction|statement|payment|alert/;
 function hcFix(it){
   if(!it||it.src!=='email'||it.status==='done'||it.status==='skip'||it.status==='ignored')return it;
   const sj=String(it.subject||'').replace(/\[MBT-MAIL\].*$/i,''),sz=ntfNz(sj),raw=String(it.raw||''),n={...it};
@@ -2416,8 +2424,14 @@ function hcFix(it){
   if(n.kind!=='payment'&&n.kind!=='stmt'&&(HC_NOTICE.test(sj)||HC_NOTICE_Z.test(sz)||!(HC_TXS.test(sj)||HC_TXS_Z.test(sz)))){n.kind='other';n.amount=0;n.status='info';n.reviewed=true;delete n.review}
   return n;
 }
+let HC_BACK=0;
 async function hcHeal(){
+  HC_BACK=0;
   for(const it of D.inbox.filter(x=>x.src==='email'&&(x.status==='pending'||x.status==='info'))){const f=hcFix(it);if(JSON.stringify(f)!==JSON.stringify(it))await put('inbox',f)}
+  for(const it of D.inbox.filter(x=>x.src==='android'&&hcRv(x)&&x.raw&&!HC_MONEY.test(x.raw)))await put('inbox',{...it,reviewed:true});
+  /* thư từng bị bỏ nhầm vì “trùng thư khác” → đưa lại hàng chờ 1 lần */
+  for(const it of D.inbox.filter(x=>x.status==='skip'&&x.src==='email'&&x.dupOf&&!x.txId&&/Trùng thư khác/.test(x.note||''))){const o=D.inbox.find(x=>x.id===it.dupOf);if(!o||!hcTwoMail(o,it)||hcSame(it))continue;
+    const n={...it,status:'pending',pv:6,note:'Trước đây app bỏ nhầm vì tưởng trùng'};delete n.dupOf;await put('inbox',n);HC_BACK++}
   const by={};D.txs.forEach(t=>{if(t.src)by[t.src]=t});
   for(const it of D.inbox.filter(x=>x.status==='pending'&&by[x.id])){const t=by[it.id];await put('inbox',{...it,cardId:t.cardId,cardSet:true,status:'done',txId:t.id,doneAt:it.doneAt||new Date().toISOString()})}
 }
@@ -2460,7 +2474,7 @@ async function hcSync(auto){
     {const Q=PUTQ;PUTQ=null;prog('Đang lưu…');await Promise.all(Q);if(!db)lsSave();if(Q.err)throw Q.err}
     try{await hcAutoDup()}catch(_){}
     await put('settings',{...S(),id:'main',gmLast:new Date().toISOString()});
-    UI.hcMsg='';if(nNew||!auto)toast(nNew?`Đã lấy ${nNew} email · ${nTx} giao dịch chờ duyệt`:'Không có email mới');
+    UI.hcMsg='';if(nNew||HC_BACK||!auto)toast((nNew?`Đã lấy ${nNew} email · ${nTx} giao dịch chờ duyệt`:'Không có email mới')+(HC_BACK?` · khôi phục ${HC_BACK} GD từng bị bỏ nhầm`:''));
   }catch(e){
     if(PUTQ){const Q=PUTQ;PUTQ=null;try{await Promise.all(Q)}catch(_){}if(!db)lsSave()}
     const c=e&&e.code;UI.hcMsg='';
@@ -2901,10 +2915,18 @@ function hcGuide(){
   <h3>4. iPhone — email ngân hàng</h3><ul><li>Trong hộp mail nhận email báo giao dịch của ngân hàng, tạo bộ lọc theo địa chỉ gửi của ngân hàng → tự chuyển tiếp tới <b>${hub}</b>.</li><li>Ghi email đó vào mục <i>Cài đặt</i> của trang này (email = Tên chủ thẻ) để app biết giao dịch của ai.</li></ul>
   <p>App chỉ đọc email có nhãn ${lab}; không đọc thư khác. Giao dịch luôn chờ anh duyệt rồi mới ghi vào sổ.</p></details>`;
 }
+/* Tên user để lọc: “LIEU” (chủ thẻ trong app) và “NGUYEN THI THUY LIEU” (tên trên thư) là một người → gộp về tên đầy đủ nếu chỉ khớp đúng 1 tên */
+function hcUserOf(ALL){
+  const cm=Object.fromEntries(D.cards.map(c=>[c.id,c])),om=hcOwnerMap(),memo=new Map();
+  const raw=x=>{if(memo.has(x))return memo.get(x);const c=cm[x.cardId||hcCard(x).cardId];let o=String((c&&c.owner)||x.owner||'').split(/\s*\[MBT-/i)[0].trim();if(o.includes('@'))o=om[o.toLowerCase()]||'';o=noAccent(o).replace(/\s+/g,' ').trim().toUpperCase();memo.set(x,o);return o};
+  const N=[...new Set(ALL.map(raw).concat(D.cards.map(c=>noAccent(c.owner||'').replace(/\s+/g,' ').trim().toUpperCase())).filter(Boolean))],cn={};
+  N.forEach(n=>{const L=N.filter(m=>m!==n&&m.endsWith(' '+n)),top=L.filter(m=>!L.some(k=>k!==m&&k.endsWith(' '+m)));cn[n]=top.length===1?top[0]:n});
+  return x=>{const r=raw(x);return cn[r]||r};
+}
 function pgHangCho(){
   const F=UI.hcF||(UI.hcF={from:'',to:'',bank:'',user:''});
-  const uOf=x=>{const c=D.cards.find(k=>k.id===(x.cardId||hcCard(x).cardId));return noAccent(String((c&&c.owner)||x.owner||'').trim()).toUpperCase()};
   const ALL=D.inbox.filter(x=>x.status!=='ignored'&&(x.kind||x.status));
+  const uOf=hcUserOf(ALL);
   const banks=[...new Set(ALL.map(x=>x.bank).filter(Boolean))].sort(),users=[...new Set(ALL.map(uOf).filter(Boolean))].sort();
   const fOk=x=>{const d=String(x.ts||x.recv||'').slice(0,10);return(!F.from||d>=F.from)&&(!F.to||d<=F.to)&&(!F.bank||x.bank===F.bank)&&(!F.user||uOf(x)===F.user)};
   const IN=D.inbox.filter(fOk);
